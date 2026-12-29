@@ -1,0 +1,76 @@
+{
+  "T1": {
+    "F_series_order4": "-16*delta**5/5 + 3*delta**4 - 8*delta**3/3 + 2*delta**2 + 1",
+    "Q_ff_formula": "alpha_B * X^2 * Mdot^2 / (8 * pi * m_p^2 * G * M) * ln(R / r_inj)",
+    "first_integral": "w - ln(w) = 4 ln(xi) + 4/xi - 3",
+    "gaussian_column_integral": "H * sqrt(pi/2) * erfc(z0 / (sqrt(2)*H))",
+    "gaussian_polar_integral": "H^3/4 * (sqrt(pi)*erfc(z0/H) + 2*(z0/H)*exp(-z0^2/H^2))",
+    "p2_isothermal_scaling": "4 * pi * n0^2 * r0^4 * (1/r_inj - 1/R)",
+    "ratio_z0_02H_vs_20H_formula_verified": true,
+    "sonic_point": {
+      "F_min": 1,
+      "d2F_dxi2": 4,
+      "ln_rho_B_over_rho_inf": "3/2",
+      "w": 1,
+      "xi": 1
+    },
+    "sonic_taylor_coeffs": {
+      "minus_inflow": {
+        "c1": "-2",
+        "c2": "8/3",
+        "c3": "-55/18",
+        "c4": "443/135"
+      },
+      "plus_wind": {
+        "c1": "2",
+        "c2": "0",
+        "c3": "-1/2",
+        "c4": "3/5"
+      }
+    },
+    "status": "PROVED"
+  },
+  "T2": {
+    "cone_small_angle_limit": "J_0(sqrt(nu*(nu+1)) * theta)",
+    "leibniz_flux_conservation_per_side": "1/2",
+    "pde_source_cancellation_coeff": "sqrt(6)/(4*pi)",
+    "sigma_of_x": "sqrt(2/27) * pi * x^3 / a",
+    "slab_MF_mode_coeff_without_Gamma_and_DirichletBeta": "4*2**(2/3)/(3*pi**(5/3))",
+    "slab_peak_equation": "u * tanh(u) = 2/3",
+    "slab_peak_u_coeff": "sqrt(6)*pi**2/18",
+    "sphere_vs_slab_eigenvalue_ratio": "k_sph / k_slab = 2 (at equal center-to-edge tau0)",
+    "status": "PROVED",
+    "voigt_wing_moments": [
+      "1",
+      "0",
+      "3/2",
+      "0",
+      "15/4",
+      "0",
+      "105/8"
+    ],
+    "wkb_destruction_integrand": "sqrt(2 * p_d) dx"
+  },
+  "T3": {
+    "energy_snowplow_exponent": "3 / (5 - p)  [p=0: 3/5 (Weaver 1977), p=3/2: 6/7, p=2: 1]",
+    "equatorial_shadow_fraction": "cos(theta_break)",
+    "lya_eddington_peak_value": "eta / (beta * e)",
+    "lya_eddington_peak_y": "1 / beta",
+    "lya_lambert_w_window": "y_lower = -W_0(-beta/eta)/beta, y_upper = -W_{-1}(-beta/eta)/beta (exists iff eta/(beta*e) >= 1)",
+    "matzner_mckee_hemisphere_norm": "atanh(1/sqrt(1+th0^2)) / sqrt(1+th0^2)",
+    "momentum_snowplow_exponent": "2 / (4 - p)  [p=0: 1/2, p=3/2: 4/5, p=2: 1]",
+    "status": "PROVED"
+  },
+  "T4_legacy": {
+    "bifurcation_mechanism_identified": "Discontinuous Heaviside jump -0.2*c*I(R>0.5) creates bistable breakout",
+    "d2rhs_dc2": "25 * l * exp(-5*c) > 0 (strictly convex)",
+    "demand_integral_a0_008": "25*(-10*R + sqrt(2)*(25*R**2 + 2)*atan(5*sqrt(2)*R/2))/(2*(25*R**2 + 2))",
+    "demand_integral_general": "atan(R/sqrt(a0))/(2*sqrt(a0)) - R/(2*(a0+R^2))",
+    "drhs_dc": "-(f + j + 5*l*exp(-5*c)) < 0 (unique equilibrium without Heaviside switch)",
+    "rhs_strictly_decreasing_without_switch": true,
+    "status": "PROVED"
+  },
+  "problem_id": "PC-003806",
+  "schema": "pc-symbolic-proofs/1",
+  "sympy_version": "1.14.0"
+}

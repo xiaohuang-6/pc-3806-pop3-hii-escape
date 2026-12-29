@@ -1,0 +1,216 @@
+{
+  "checked_by_calculation": [
+    {
+      "computed_value": 6.510381996660018e+24,
+      "flagged": true,
+      "id": "AUD-01",
+      "note": "1-digit rounded printed estimate 7e24 overstates exact pure-H value 6.51e24 by 7.5%.",
+      "printed_claim": "N_HI,max ~= 7e24 cm^-2 for M_F=50, Q_EUV/M*=1e48 s^-1 Msun^-1, pure H",
+      "printed_value": 7e+24,
+      "rel_diff_pct": -6.9945,
+      "source": "arXiv:2604.00197v3 Eq. (14) (Chen et al. 2026, Sec. 4.2)",
+      "threshold_pct": 5.0
+    },
+    {
+      "computed_value": 4.947890317461614e+24,
+      "flagged": true,
+      "id": "AUD-02",
+      "note": "Including primordial He (X=0.76) lowers N_HI,max to 4.95e24 cm^-2 (-29.3%), before 2p->2s destruction.",
+      "printed_claim": "N_HI,max ~= 7e24 cm^-2 neglecting He mass fraction in Sigma_gas = m_H N_HI / X_H",
+      "printed_value": 7e+24,
+      "rel_diff_pct": -29.3159,
+      "source": "arXiv:2604.00197v3 Eq. (14) (with primordial X=0.76)",
+      "threshold_pct": 10.0
+    },
+    {
+      "computed_value": 0.8929795115692493,
+      "flagged": false,
+      "id": "AUD-03",
+      "note": "Matches exact value 0.8929795116 to 5 significant figures.",
+      "printed_claim": "Gamma(4/3) ~= 0.89298",
+      "printed_value": 0.89298,
+      "rel_diff_pct": -0.0001,
+      "source": "arXiv:2409.19288v2 Eq. (65), p. 14 (Nebrin et al. 2025)",
+      "threshold_pct": 0.01
+    },
+    {
+      "computed_value": 0.5334531851447403,
+      "flagged": false,
+      "id": "AUD-04",
+      "note": "Eq. (67) evaluates to 0.5335 at tau_s=1 vs rounded 0.51 printed in Fig. 6/text (+4.6%).",
+      "printed_claim": "Uniform-source prefactor eta_s(tau_s=1) ~= 0.51",
+      "printed_value": 0.51,
+      "rel_diff_pct": 4.5987,
+      "source": "arXiv:2409.19288v2 Eq. (67), p. 15 (Nebrin et al. 2025)",
+      "threshold_pct": 5.0
+    },
+    {
+      "computed_value": 4.4103058596200035e-08,
+      "flagged": true,
+      "id": "AUD-05",
+      "note": "Exact Eq. (110) fit gives 4.41e-8 at T=1000 K (factor 2.27 below rough order-of-magnitude text '~1e-7').",
+      "printed_claim": "p_{d,H2} / (n_H2 / n_HI) ~ 1e-7 at T = 1000 K",
+      "printed_value": 1e-07,
+      "rel_diff_pct": -55.8969,
+      "source": "arXiv:2409.19288v2 Eq. (110), p. 23 (Nebrin et al. 2025)",
+      "threshold_pct": 50.0
+    },
+    {
+      "computed_value": 12995214262.147509,
+      "flagged": true,
+      "id": "AUD-06",
+      "note": "Order-of-magnitude check: 1/(a_100 * x_rec^3) gives 1.30e10 (same decade as 7.4e9; exact factor depends on wing coeff 1.1^3).",
+      "printed_claim": "Recoil onset tau_cl ~= 7.4e9 at T = 100 K",
+      "printed_value": 7400000000.0,
+      "rel_diff_pct": 75.611,
+      "source": "arXiv:2409.19288v2 p. 15 (Nebrin et al. 2025)",
+      "threshold_pct": 50.0
+    },
+    {
+      "computed_value": 0.11884279103622386,
+      "flagged": false,
+      "id": "AUD-07",
+      "note": "Atomic primordial mu=1.22 gives 0.1188 (+18.8%); molecular mu=2.3 gives 0.0866 (-13.4%), bracketing 0.1.",
+      "printed_claim": "H/R ~= 0.1 * (T/500 K)^0.5 * (R/100 au)^0.5 (for M* = 27 Msun)",
+      "printed_value": 0.1,
+      "rel_diff_pct": 18.8428,
+      "source": "arXiv:2602.02953 Sec. III.B (Meziani et al. 2026)",
+      "threshold_pct": 25.0
+    },
+    {
+      "computed_value": 4.0,
+      "flagged": false,
+      "id": "AUD-08",
+      "note": "Exact identity r_esc = 2GM/c_i^2 = 4 * r_B; literature mixes both definitions by factor 4.",
+      "printed_claim": "r_esc / r_B = 4 (98.34 au vs 393.35 au at M*=60 Msun, T_i=2e4 K)",
+      "printed_value": 4.0,
+      "rel_diff_pct": 0.0,
+      "source": "Keto (2003, doi:10.1086/379545) vs escape-speed definition",
+      "threshold_pct": 0.001
+    },
+    {
+      "computed_value": 13.175526691696751,
+      "flagged": false,
+      "id": "AUD-09",
+      "note": "Exact Schaerer (2002) 100 Msun Pop III yields 13.18 L_bol/c at M_F=50, inside Nebrin+2026 range 2-16.",
+      "printed_claim": "Upper end of (2-16) * L_bol/c at M_F ~= 50",
+      "printed_value": 16.0,
+      "rel_diff_pct": -17.653,
+      "source": "Schaerer (2002) + arXiv:2606.02711 abstract (Nebrin et al. 2026)",
+      "threshold_pct": 25.0
+    },
+    {
+      "computed_value": 6.882352941176471,
+      "flagged": false,
+      "id": "AUD-10",
+      "note": "3.51 / 0.51 = 6.8824 (-0.26% vs printed '~6.9').",
+      "printed_claim": "Point-to-uniform force multiplier ratio ~= 6.9",
+      "printed_value": 6.9,
+      "rel_diff_pct": -0.2558,
+      "source": "arXiv:2409.19288v2 p. 15 fn. 13 (Nebrin et al. 2025)",
+      "threshold_pct": 2.0
+    }
+  ],
+  "manual_reading_only": [
+    {
+      "id": "SRC-01",
+      "ref": "Jaura et al. (2022), MNRAS 512, 116, arXiv:2202.09803v1",
+      "role": "Card source 1; Table 3 (p. 11) and Sec. 5.1.1 (p. 16) PNGs inspected; trapping when r_inj < H over 20 kyr."
+    },
+    {
+      "id": "SRC-02",
+      "ref": "Klessen & Glover (2023), ARAA, arXiv:2303.12500v2",
+      "role": "Card source 2; Pop III star formation review restating open feedback/trapping regime."
+    },
+    {
+      "id": "SRC-03",
+      "ref": "Sharda & Menon (2025), MNRAS 540, 1745-1764, doi:10.1093/mnras/staf803 (arXiv:2405.18265v2)",
+      "role": "Card source 3 / still_open_source; Sec. 5.1.2 (p. 14 PNG inspected) notes 5 kyr trapping and open LyA feedback."
+    },
+    {
+      "id": "SRC-04",
+      "ref": "Nebrin et al. (2025), MNRAS 537, 1646, arXiv:2409.19288v2",
+      "role": "pp. 14, 15, 21, 23 PNGs inspected; Eqs. (65)-(76), (105)-(110), ab-initio HI 2s<->2p rate giving pd ~ 4e-9-1e-8 at Pop III disk densities."
+    },
+    {
+      "id": "SRC-05",
+      "ref": "Meziani et al. (2026), arXiv:2602.02953v1",
+      "role": "FORGE'd in FIRE RMHD simulation; 27 Msun over 31 kyr with disk/jets resolved <100 au; polar cavities aid feedback."
+    },
+    {
+      "id": "SRC-06",
+      "ref": "Chen et al. (2026), arXiv:2604.00197v3 (15 Sep 2026)",
+      "role": "POPSICLE 50 kyr RMHD; Sec. 4.2 Eq. (14) N_HI,max; p. 15 PNG inspected comparing sink-interior vs sink-surface injection."
+    },
+    {
+      "id": "SRC-07",
+      "ref": "Nebrin et al. (2026), arXiv:2606.02711v1 (1 Jun 2026)",
+      "role": "First 2D LyA RHD simulations (Lydion M1); reports M_F ~ 10-60 and (2-16) L_bol/c."
+    },
+    {
+      "id": "SRC-08",
+      "ref": "Sadanari et al. (2024), PASJ 76, 823, arXiv:2405.15045v1",
+      "role": "Turbulent magnetic fields and MHD outflow driving in Pop III disks."
+    },
+    {
+      "id": "SRC-09",
+      "ref": "Machida, Hirano & Basu (2025), ApJ 988, 6, arXiv:2505.21110v1",
+      "role": "Magnetic field sweep 1e-20 to 1e-4 G over >1000-1400 yr; narrow outflow window."
+    },
+    {
+      "id": "SRC-10",
+      "ref": "Gurian et al. (2026), arXiv:2604.26006v1",
+      "role": "Analytical bridge from cosmological scales to sub-AU Pop III protostellar disk fragmentation."
+    },
+    {
+      "id": "SRC-11",
+      "ref": "McKee & Tan (2008), arXiv:0711.1377",
+      "role": "Foundational analytic Pop III radiative feedback (LyA pressure, H II breakout at ~50-100 Msun)."
+    },
+    {
+      "id": "SRC-12",
+      "ref": "Hosokawa et al. (2016), arXiv:1510.01407",
+      "role": "Episodic accretion and intermittent UV feedback / bipolar H II expansion."
+    },
+    {
+      "id": "SRC-13",
+      "ref": "Adams (1972), ApJ 174, 439, doi:10.1086/151503",
+      "role": "Crossref-verified classic DOI; LyA resonance-line transfer in opaque media."
+    },
+    {
+      "id": "SRC-14",
+      "ref": "Harrington (1973), MNRAS 162, 43-52, doi:10.1093/mnras/162.1.43",
+      "role": "Crossref-verified classic DOI; Fokker-Planck LyA diffusion equation."
+    },
+    {
+      "id": "SRC-15",
+      "ref": "Neufeld (1990), ApJ 350, 216, doi:10.1086/168375",
+      "role": "Crossref-verified classic DOI; exact static-slab analytic LyA solution & H2 B-X overlap."
+    },
+    {
+      "id": "SRC-16",
+      "ref": "Storey & Hummer (1995), MNRAS 272, 41-48, doi:10.1093/mnras/272.1.41",
+      "role": "Crossref-verified classic DOI; Case B recombination tables."
+    },
+    {
+      "id": "SRC-17",
+      "ref": "Hui & Gnedin (1997), MNRAS 292, 27-42, doi:10.1093/mnras/292.1.27",
+      "role": "Crossref-verified classic DOI; alpha_B(T) analytic fit."
+    },
+    {
+      "id": "SRC-18",
+      "ref": "Schaerer (2002), A&A 382, 28-42, doi:10.1051/0004-6361:20011619",
+      "role": "Crossref-verified classic DOI; Pop III ZAMS ionizing flux Q_* and luminosity L_*."
+    },
+    {
+      "id": "SRC-19",
+      "ref": "Keto (2003), ApJ 599, 1196-1206, doi:10.1086/379545",
+      "role": "Crossref-verified classic DOI; gravitationally trapped hypercompact H II regions."
+    }
+  ],
+  "n_checked_by_calculation": 10,
+  "n_flagged": 4,
+  "n_manual_reading_only": 19,
+  "problem_id": "PC-003806",
+  "schema": "pc-literature-audit/1"
+}

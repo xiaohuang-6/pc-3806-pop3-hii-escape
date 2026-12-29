@@ -1,0 +1,87 @@
+{
+  "files": {
+    ".gitignore": {
+      "bytes": 61,
+      "sha256": "498f634c26a35776d63f2623c261b2e5bb1675bb094a5e0af85bdde3701f2810"
+    },
+    "LICENSE": {
+      "bytes": 759,
+      "sha256": "785ff6e851a722cb5dae38201431577755f1ec91a467a37a2c4c22a31e28b03c"
+    },
+    "README.md": {
+      "bytes": 6785,
+      "sha256": "3de02678135270ae802b6d1f163282f8f4bdce4a758068c3119d925c0ddef3e4"
+    },
+    "data/arb_certificates.json": {
+      "bytes": 6787,
+      "sha256": "6d3d54aebbde52a146dec330721f83c783f982931bea3e48c74d6a13aaa1c678"
+    },
+    "data/legacy_audit.json": {
+      "bytes": 5260,
+      "sha256": "e21f3a621e76003a29972855755ef067fdbc9532fbbf0a78df9994b1d9bab747"
+    },
+    "data/literature_audit.json": {
+      "bytes": 8749,
+      "sha256": "f787b89abcc2c2269508385b3103e75a2a4b37e662827181e41121ffde87aaae"
+    },
+    "data/pop3_results.json": {
+      "bytes": 45433,
+      "sha256": "b9027536fe123b8ce32d6dd0cde64fdb982ba623adb1d09dfe4527dcc631cb93"
+    },
+    "data/symbolic_proofs.json": {
+      "bytes": 2864,
+      "sha256": "8ed2b64dd624f5da3b4fd3488ce2a54312881e74824f02db7a34e7a62912902d"
+    },
+    "log.md": {
+      "bytes": 4415,
+      "sha256": "de44bf279ce629d803c2c57576f95e70aaca67f6e17475e79db180dc49af7337"
+    },
+    "proof.md": {
+      "bytes": 16523,
+      "sha256": "1ac20916c05b66cc46ff08d22c618c1313ba9303ff87058367b59536905adb68"
+    },
+    "src/arb_certify.py": {
+      "bytes": 11782,
+      "sha256": "68e21cff14fb5a5e7617c9702aae4788abdec39156250325fd9c24d50c4b2797"
+    },
+    "src/audit_legacy.py": {
+      "bytes": 8118,
+      "sha256": "d7821ab8013523437667ccee9d6349b44c01d2abcc982095e301c44314d2adc8"
+    },
+    "src/audit_primary_sources.py": {
+      "bytes": 12486,
+      "sha256": "374bb9afa46b471c7d09f9b43c1fbc0737923e1a2780085d7d917e144ad232a2"
+    },
+    "src/build_manifest.py": {
+      "bytes": 2937,
+      "sha256": "57a4f62a284d03112ca30a62256acfe31f54289c99017565cc7d51d002eddb7c"
+    },
+    "src/exact_symbolic_proofs.py": {
+      "bytes": 30061,
+      "sha256": "8bf1b7f04d17457f6e209f54ff6b6abe5acc4e5c1e67ad6971acf04aaa0a149b"
+    },
+    "src/export_trace.py": {
+      "bytes": 4109,
+      "sha256": "ddeae14ce20a5fc930727a32a63364b91adf9421971d95b853e33adb2e232432"
+    },
+    "src/pop3_solver.cpp": {
+      "bytes": 69810,
+      "sha256": "98c5db9ee0874677491e04033458ffe306bfd5198d59162b11b0791bcaaf22c3"
+    },
+    "src/tamper_suite.py": {
+      "bytes": 12491,
+      "sha256": "8b1029029207fcf7080a175150efe8087890ad94e9c084aba92859334b0efecd"
+    },
+    "trace/events.jsonl": {
+      "bytes": 3423,
+      "sha256": "7de8a4cd1987b63087f51f415d573fce70dbe542d11faee266b64f2a02929bdf"
+    },
+    "verify.sh": {
+      "bytes": 3136,
+      "sha256": "8f90071bf1670776d2a248e773d3288ed14ad0df88e4ba132b6f645c8befc051"
+    }
+  },
+  "n_files": 20,
+  "problem_id": "PC-003806",
+  "schema": "pc-manifest/1"
+}

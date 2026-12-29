@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+*.o
+src/pop3_solver
+*.tmp
+.DS_Store
