@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""34 adversarial math/physics, convergence, determinism & manifest tamper tests for PC-003806."""
+"""36 adversarial math/physics, convergence, determinism & manifest tamper tests for PC-003806."""
 import argparse
 import hashlib
 import json
@@ -272,9 +272,24 @@ def run_all():
             (d / "data/pop3_results.json").write_text(json.dumps(j))
         run_tampered_script("src/arb_certify.py", ["--verify"], mut_lcrit, "T34_t3_leak_crit_tamper")
 
+        # --- Group I: Round-3 sensitivity & core-regularization tamper tests (2 tests) ---
+        def mut_score_sens(d):
+            j = json.loads((d / "data/pop3_results.json").read_text())
+            j["T2"]["cone_s_core_sensitivity"][-1]["M_F"] = 0.10
+            (d / "data/pop3_results.json").write_text(json.dumps(j))
+        run_tampered_script("src/arb_certify.py", ["--verify"], mut_score_sens, "T35_t2_score_sens_tamper")
+
+        def mut_rinit_fh2(d):
+            j = json.loads((d / "data/pop3_results.json").read_text())
+            for r in j["T3"]["leak_threshold_grid"]:
+                if r["R_init_au"] == 1.0 and r["f_H2"] == 0.0:
+                    r["L_crit"] = 0.95
+            (d / "data/pop3_results.json").write_text(json.dumps(j))
+        run_tampered_script("src/arb_certify.py", ["--verify"], mut_rinit_fh2, "T36_t3_rinit_fh2_thresh_tamper")
+
     passed = sum(1 for _, ok in results if ok)
-    assert passed == 34, f"Expected 34/34 tamper tests rejected, got {passed}/34"
-    print(f"TAMPER_SUITE_REJECTED={passed}/34")
+    assert passed == 36, f"Expected 36/36 tamper tests rejected, got {passed}/36"
+    print(f"TAMPER_SUITE_REJECTED={passed}/36")
 
 
 if __name__ == "__main__":

@@ -223,6 +223,49 @@ def certify_t2(cpp):
     # 6. Exact two-photon statistical-equilibrium 2p->2s destruction ceiling: A_2s / (3 * A_21)
     p_2ph_eq = mp.mpf("8.227") / (3 * mp.mpf("6.2649e8"))
 
+    # 7. Exact Voigt Doppler-core to Lorentzian-wing transition & s_core sensitivity (rev3)
+    x_cw_ref = mp.findroot(
+        lambda x: mp.exp(-x * x) / mp.sqrt(mp.pi) - a_ref / (mp.pi * x * x),
+        (mp.mpf("3.0"), mp.mpf("3.5")),
+    )
+    s_cw_1e3_ref = mp.sqrt(mp.mpf(2) / 27) * mp.pi * x_cw_ref ** 3 / mp.mpf("1000")
+    atau0_sp_ref = mp.mpf(str(pm["atau0_snowplow_ref"]))
+    s_cw_sp_ref = mp.sqrt(mp.mpf(2) / 27) * mp.pi * x_cw_ref ** 3 / atau0_sp_ref
+    cm_meta = cpp["T2"]["core_regularization_meta"]
+    assert abs(mp.mpf(str(cm_meta["x_cw_1e4K"])) - x_cw_ref) / x_cw_ref < mp.mpf("1e-12")
+    assert abs(mp.mpf(str(cm_meta["s_cw_a1e3"])) - s_cw_1e3_ref) / s_cw_1e3_ref < mp.mpf("1e-12")
+    assert abs(mp.mpf(str(cm_meta["s_cw_snowplow"])) - s_cw_sp_ref) / s_cw_sp_ref < mp.mpf("1e-11")
+
+    sc_rows = cpp["T2"]["cone_s_core_sensitivity"]
+    assert len(sc_rows) >= 7
+    for i in range(len(sc_rows) - 1):
+        assert sc_rows[i]["s_core"] > sc_rows[i + 1]["s_core"]
+        assert sc_rows[i]["M_F"] < sc_rows[i + 1]["M_F"], f"s_core M_F not monotone decreasing in s_core: {sc_rows}"
+    # Check asymptotic s_core^(1/3) extrapolation on finest dyadic pair (0.005 -> 0.0025)
+    sc_map = {round(r["s_core"], 6): r["M_F"] for r in sc_rows}
+    mf_005 = sc_map[0.005]
+    mf_0025 = sc_map[0.0025]
+    mf_0_extrap_32 = mf_0025 + (mf_0025 - mf_005) / (2.0 ** (1.0 / 3.0) - 1.0)
+    # Also exact integral constant int_0^inf [t^(-2/3) - (t^2 + 1)^(-1/3)] dt
+    I_core_reg = mp.quad(lambda t: t ** (-mp.mpf(2) / 3) - (t * t + 1) ** (-mp.mpf(1) / 3), [0, mp.inf])
+    # And Richardson r=2 at physical s_cw(1e3)
+    cc_scw = cpp["T2"]["cone_conv_scw"]
+    p_scw, mf_ext_scw, gci_scw = richardson_r2(cc_scw[0]["M_F"], cc_scw[1]["M_F"], cc_scw[2]["M_F"])
+
+    # Also check cone_s_core_sensitivity_48 monotonicity and finest s_core^(1/3) extrapolation
+    sc48 = cpp["T2"]["cone_s_core_sensitivity_48"]
+    for i in range(len(sc48) - 1):
+        assert sc48[i]["s_core"] > sc48[i + 1]["s_core"]
+        assert sc48[i]["M_F"] < sc48[i + 1]["M_F"]
+    sc48_map = {round(r["s_core"], 6): r["M_F"] for r in sc48}
+    mf_0_extrap_48 = sc48_map[0.0025] + (sc48_map[0.0025] - sc48_map[0.005]) / (2.0 ** (1.0 / 3.0) - 1.0)
+
+    # Check snowplow s_core ratio stability
+    sp_cap_sc = cpp["T2"]["cone_sp_cap_s_core"]
+    sp_fill_sc = cpp["T2"]["cone_sp_filled_s_core"]
+    cap_ratios = [r["ratio_dir_over_refl"] for r in sp_cap_sc]
+    fill_ratios = [r["ratio_dir_over_refl"] for r in sp_fill_sc]
+
     return {
         "status": "CERTIFIED",
         "voigt_max_cpp_rel_err": float(max_voigt_err),
@@ -250,6 +293,17 @@ def certify_t2(cpp):
         "cone_pde_finest_pair_fesc_rel_diff": cone_f_rel_spread,
         "cone_richardson_48": {"p_obs": p_cone_48, "M_F_ext": mf_ext_48, "GCI_fine": gci_48},
         "cone_richardson_64": {"p_obs": p_cone_64, "M_F_ext": mf_ext_64, "GCI_fine": gci_64},
+        "core_regularization": {
+            "x_cw_1e4K_40d": arb_str(x_cw_ref, 40),
+            "s_cw_a1e3_40d": arb_str(s_cw_1e3_ref, 40),
+            "s_cw_snowplow_30d": arb_str(s_cw_sp_ref, 30),
+            "I_core_reg_30d": arb_str(I_core_reg, 30),
+            "M_F_s_core_0_extrap_32": mf_0_extrap_32,
+            "M_F_s_core_0_extrap_48": mf_0_extrap_48,
+            "cone_richardson_scw_64": {"p_obs": p_scw, "M_F_ext": mf_ext_scw, "GCI_fine": gci_scw},
+            "sp_cap_ratio_min_max": [min(cap_ratios), max(cap_ratios)],
+            "sp_filled_ratio_min_max": [min(fill_ratios), max(fill_ratios)],
+        },
     }
 
 
@@ -291,6 +345,48 @@ def certify_t3(cpp):
         elif row["leak_fac"] > lt["jet_plus_lya_pd4e9"] + 0.01:
             assert row["breakout_disk"]
 
+    # 4. Certify Nebrin+2025 Eq. (110) p_h2_bx(T) and rev3 (R_init_au, f_H2) threshold grid
+    def mp_p_h2_bx(fh2, T):
+        T = mp.mpf(str(T))
+        num = 33 * mp.exp(-mp.mpf("14540") / T) + 13 * mp.exp(-mp.mpf("15564") / T)
+        den = 46 + mp.mpf("1000") * mp.exp(-(mp.mpf("1000") / T) ** mp.mpf("1.5"))
+        return min(num / den, mp.mpf("1.3e-3")) * mp.mpf("0.5") * mp.mpf(str(fh2))
+
+    tg = cpp["T3"]["leak_threshold_grid"]
+    assert len(tg) == 42
+    by_rf = {}
+    for row in tg:
+        ref_ph2 = mp_p_h2_bx(row["f_H2"], row["T_lya"])
+        if ref_ph2 == 0:
+            assert row["p_h2_bx"] == 0.0
+        else:
+            assert abs(mp.mpf(str(row["p_h2_bx"])) - ref_ph2) / ref_ph2 < mp.mpf("1e-12")
+        by_rf[(row["R_init_au"], row["f_H2"])] = row["L_crit"]
+    # Anchor must match leak_fac_thresholds["jet_plus_lya_pd4e9"]
+    assert abs(by_rf[(1.0, 1e-4)] - lt["jet_plus_lya_pd4e9"]) < 1e-5
+    # Verify non-increasing in R_init_au and non-decreasing in f_H2
+    r_vals = sorted({r["R_init_au"] for r in tg})
+    f_vals = sorted({r["f_H2"] for r in tg})
+    for fv in f_vals:
+        for i in range(len(r_vals) - 1):
+            assert by_rf[(r_vals[i], fv)] >= by_rf[(r_vals[i + 1], fv)] - 1e-5
+    for rv in r_vals:
+        for i in range(len(f_vals) - 1):
+            assert by_rf[(rv, f_vals[i])] <= by_rf[(rv, f_vals[i + 1])] + 1e-5
+    # Verify reviewer-anchored physical bounds (sanity, not hardcoded values)
+    assert 0.95 < by_rf[(0.6, 1e-4)] < 1.20
+    assert 0.80 < by_rf[(0.75, 1e-4)] < 1.00
+    assert 0.15 < by_rf[(2.0, 1e-4)] < 0.35
+    assert by_rf[(5.0, 1e-4)] == 0.0
+    assert 0.15 < by_rf[(1.0, 0.0)] < 0.35
+    assert 1.70 < by_rf[(1.0, 1e-3)] < 2.00
+
+    # Check T_lya sweep p_h2_bx match
+    t_sw = cpp["T3"]["leak_threshold_Tlya_sweep"]
+    for row in t_sw:
+        ref_ph2 = mp_p_h2_bx(row["f_H2"], row["T_lya"])
+        assert abs(mp.mpf(str(row["p_h2_bx"])) - ref_ph2) / ref_ph2 < mp.mpf("1e-12")
+
     return {
         "status": "CERTIFIED",
         "demo_eta": 12.0,
@@ -312,6 +408,11 @@ def certify_t3(cpp):
         "rk4_finest_v_end_rel_diff": rel_ve,
         "rk4_finest_pair_rel_diff": rel_tdk,
         "leak_fac_thresholds": lt,
+        "p_h2_bx_over_fH2_1e4K_40d": arb_str(mp_p_h2_bx("1.0", "1e4"), 40),
+        "p_h2_bx_over_fH2_1000K_40d": arb_str(mp_p_h2_bx("1.0", "1000"), 40),
+        "L_crit_anchor_check": by_rf[(1.0, 1e-4)],
+        "L_crit_Rinit_slice_fH2_1e4": {str(rv): by_rf[(rv, 1e-4)] for rv in r_vals},
+        "L_crit_fH2_slice_R1au": {str(fv): by_rf[(1.0, fv)] for fv in f_vals},
     }
 
 

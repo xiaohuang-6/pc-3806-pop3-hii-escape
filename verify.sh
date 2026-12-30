@@ -6,6 +6,9 @@ export PYTHONHASHSEED=0
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
+export BLIS_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1
+export FLINT_NUM_THREADS=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
@@ -53,7 +56,7 @@ python3 -B src/audit_legacy.py --verify
 # 8. Dynamic primary-source audit check
 python3 -B src/audit_primary_sources.py --verify
 
-# 9. 34/34 adversarial math/physics + manifest tamper tests rejected
+# 9. 36/36 adversarial math/physics + manifest tamper tests rejected
 python3 -B src/tamper_suite.py --verify
 
 # 10. Secret/path/forbidden-file leak scan (never echo private paths)

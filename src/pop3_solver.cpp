@@ -130,6 +130,14 @@ double voigt_H(double a, double x) {
     return (s + pole).real();
 }
 
+// Eq. (110): H2 B-X 1-2 (5),(6) line-overlap LyA destruction probability
+double p_h2_bx_nebrin25(double f_h2, double T) {
+    const double n_H2_over_nH = 0.5 * f_h2;
+    const double num_h2 = 33.0 * std::exp(-14540.0 / T) + 13.0 * std::exp(-15564.0 / T);
+    const double den_h2 = 46.0 + 1.0e3 * std::exp(-std::pow(1.0e3 / T, 1.5));
+    return std::min(num_h2 / den_h2, 1.3e-3) * n_H2_over_nH;
+}
+
 // Nebrin et al. (2025, arXiv:2409.19288v2) Eqs. (105)-(107) and (110)
 // Returns destruction probability per LyA scattering from 2p->2s (e-, HeI, H2, p+)
 // plus H2 B-X line-overlap (Eq. 110), plus explicit ab-initio HI rate bracket pd_HI_extra.
@@ -152,9 +160,7 @@ double p_dest_nebrin25(double n_H, double n_e, double f_h2, double T, double pd_
     // A_2s / (3 * A_21) = 4.377e-9 with e-/p+/HeI/H2 collisions (do not double-count ceiling).
     const double p_2p2s_eff = std::max(p_2p2s, pd_HI_extra);
     // Eq. (110): H2 B-X 1-2 (5),(6) line-overlap LyA destruction probability
-    const double num_h2 = 33.0 * std::exp(-14540.0 / T) + 13.0 * std::exp(-15564.0 / T);
-    const double den_h2 = 46.0 + 1.0e3 * std::exp(-std::pow(1.0e3 / T, 1.5));
-    const double p_h2_bx = std::min(num_h2 / den_h2, 1.3e-3) * (n_H2 / std::max(1.0, n_H));
+    const double p_h2_bx = p_h2_bx_nebrin25(f_h2, T);
     return p_2p2s_eff + p_h2_bx;
 }
 
@@ -621,6 +627,20 @@ ConvergenceRow solve_slab_pde_2d(int nz, int nsig, double a_tau0, double p_d, bo
                                  " it=" + std::to_string(it) + " max_res=" + std::to_string(max_res));
     }
     return {"slab_pde", nz, 1, nsig, mf_int, f_esc, x_bar, it, max_res};
+}
+
+// Doppler-core to Lorentzian-wing transition frequency x_cw: exp(-x^2)/sqrt(pi) = a/(pi*x^2)
+double solve_x_cw(double a) {
+    auto f = [a](double x) {
+        return std::exp(-x * x) / std::sqrt(PI) - a / (PI * x * x);
+    };
+    double lo = 2.0, hi = 6.0;
+    for (int it = 0; it < 100; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        if (f(mid) > 0.0) lo = mid;
+        else hi = mid;
+    }
+    return 0.5 * (lo + hi);
 }
 
 // 3D axisymmetric polar-cone (r, theta, sigma) Fokker-Planck finite-volume PDE solver
@@ -1220,14 +1240,14 @@ SnowplowResult run_polar_snowplow(
     double n_1au, double f_jet, double v_jet_kms, double theta_deg,
     double f_h2, bool use_jet, bool use_lya, bool allow_bloat,
     double t_end_yr, int n_steps, double pd_HI_extra,
-    double leak_fac, double R_cap_au = -1.0, int open_mode = 0, double R_env_au = -1.0
+    double leak_fac, double R_cap_au = -1.0, int open_mode = 0, double R_env_au = -1.0,
+    double R_init_au = 1.0, double T_lya = 1.0e4
 ) {
     const double th_c = theta_deg * PI / 180.0;
     const double Omega = 2.0 * PI * (1.0 - std::cos(th_c));
     const double T_i = 2.0e4;
     const double c_i = std::sqrt(K_B * T_i / (MU_ION_HE1 * M_P));
     const double aB = alpha_B(T_i);
-    const double T_lya = 1.0e4;
     const double R_in = 0.5 * AU_CM;
     const double R_disk = 500.0 * AU_CM; // representative Pop III accretion disk outer radius
     const double p_rho = 1.5; // free-fall polar envelope slope n(r) = n_1au * (r/au)^(-1.5)
@@ -1250,8 +1270,9 @@ SnowplowResult run_polar_snowplow(
                (std::pow(R, 3.0 - p_rho) - std::pow(R_in, 3.0 - p_rho)) / (3.0 - p_rho);
     };
 
-    // Initial state at R = 1.0 au (inner disk scale height boundary resolved!)
-    State y{1.0 * AU_CM, 0.0, std::max(1.0e20, shell_mass_env(1.0 * AU_CM)), M0_msun * M_SUN};
+    // Initial state at R = R_init_au (default 1.0 au; inner floor R_in = 0.5 au)
+    const double R_init = R_init_au * AU_CM;
+    State y{R_init, 0.0, std::max(1.0e20, shell_mass_env(R_init)), M0_msun * M_SUN};
     // Exact adaptive-CFL RK4 integrator resolving local dynamical/free-fall time!
     const double t_end_s = t_end_yr * YR_S;
     const double cfl = 50.0 / double(n_steps); // n_steps=1000->cfl=0.05, 2000->0.025, 4000->0.0125
@@ -1403,27 +1424,65 @@ SnowplowResult run_polar_snowplow(
 }
 
 // Bisect exact critical wall-leakage factor leak_fac_crit for breakout past R_disk (500 au)
-double bisect_leak_crit(bool use_jet, double pd_HI_extra, int n_steps = 1500) {
+double bisect_leak_crit(bool use_jet, double pd_HI_extra, int n_steps = 1500,
+                        double R_init_au = 1.0, double f_h2 = 1.0e-4, double T_lya = 1.0e4) {
     auto breaks = [&](double lf) {
         return run_polar_snowplow("bisect", 60.0, 1.0e-3, 2.0e11,
                                   use_jet ? 0.10 : 0.0, use_jet ? 300.0 : 0.0,
-                                  20.0, 1.0e-4, use_jet, true, false,
-                                  25000.0, n_steps, pd_HI_extra, lf, -1.0, 0, -1.0).breakout_disk;
+                                  20.0, f_h2, use_jet, true, false,
+                                  25000.0, n_steps, pd_HI_extra, lf, -1.0, 0, -1.0,
+                                  R_init_au, T_lya).breakout_disk;
     };
     if (breaks(0.0)) return 0.0;
     double lo = 0.0, hi = 1.0;
     if (!breaks(hi)) {
-        // Extend bracket slightly above 1.0 to report exact threshold even if > 1
         hi = 1.5;
-        while (!breaks(hi) && hi < 10.0) hi *= 1.5;
+        while (!breaks(hi) && hi < 50.0) hi *= 1.5;
         if (!breaks(hi)) return -1.0;
     }
-    for (int it = 0; it < 20; ++it) {
+    for (int it = 0; it < 22; ++it) {
         const double mid = 0.5 * (lo + hi);
         if (breaks(mid)) hi = mid;
         else lo = mid;
     }
     return 0.5 * (lo + hi);
+}
+
+struct ThresholdRow {
+    double R_init_au, f_H2, T_lya, pd_HI, p_h2_bx, L_crit, f_Edd_init_L1, M_F_init_L1;
+    double F_grav_init, F_ram_init, F_jet_cone, N_HI_init_R, a_voigt, sigma0_cm2;
+    bool use_jet;
+};
+
+ThresholdRow eval_threshold_row(bool use_jet, double R_init_au, double f_h2, double T_lya, double pd_HI, int n_steps = 1500) {
+    const double lcrit = bisect_leak_crit(use_jet, pd_HI, n_steps, R_init_au, f_h2, T_lya);
+    const auto sp_l1 = run_polar_snowplow("diag_l1", 60.0, 1.0e-3, 2.0e11,
+                                          use_jet ? 0.10 : 0.0, use_jet ? 300.0 : 0.0,
+                                          20.0, f_h2, use_jet, true, false,
+                                          1.0, 200, pd_HI, 1.0, -1.0, 0, -1.0,
+                                          R_init_au, T_lya);
+    const double th_c = 20.0 * PI / 180.0;
+    const double Omega = 2.0 * PI * (1.0 - std::cos(th_c));
+    const double R_in = 0.5 * AU_CM;
+    const double R_disk = 500.0 * AU_CM;
+    const double R0 = R_init_au * AU_CM;
+    const double rho_1au = 2.0e11 * M_P / X_H;
+    const double M_s0 = std::max(1.0e20, Omega * rho_1au * std::pow(AU_CM, 1.5) *
+                                         (std::pow(R0, 1.5) - std::pow(R_in, 1.5)) / 1.5);
+    const double Mst0 = 60.0 * M_SUN;
+    const double F_grav = G_CGS * Mst0 * M_s0 / (R0 * R0);
+    const double re = rho_1au * std::pow(R_init_au, -1.5);
+    const double v_ff = std::sqrt(2.0 * G_CGS * Mst0 / R0);
+    const double F_ram = Omega * R0 * R0 * re * v_ff * v_ff;
+    const double Mdot0 = 1.0e-3 * M_SUN / YR_S;
+    const double F_jet = use_jet ? (0.5 * mm_cone_fraction(20.0, 5.0) * 0.10 * Mdot0 * 300.0e5) : 0.0;
+    const double N_env = (R0 < R_disk) ? (2.0e11 * AU_CM * 2.0 * (std::pow(R_init_au, -0.5) - std::pow(500.0, -0.5))) : 0.0;
+    return {
+        R_init_au, f_h2, T_lya, pd_HI, p_h2_bx_nebrin25(f_h2, T_lya),
+        lcrit, sp_l1.f_Edd_lya_init, sp_l1.M_F_peak,
+        F_grav, F_ram, F_jet, N_env, voigt_a(T_lya), sigma0_lya(T_lya),
+        use_jet
+    };
 }
 
 // =========================================================================
@@ -1520,6 +1579,42 @@ void write_json(const std::string& path) {
     cone_sp_cap.push_back(solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.10, pd_sp, 0.0, true, true, false, 0.90, 0.905, 0.008, 0.012, 0.004, 0.50));
     cone_sp_filled.push_back(solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.90, pd_sp, 0.0, true, true, false, 0.10, 0.16, 0.05, 0.108, 0.036, 4.50));
 
+    // Revision-3 core regularization (s_core) sensitivity & Doppler-core boundary s_cw
+    const double x_cw_1e4K = solve_x_cw(a_ref);
+    const double s_cw_1e3 = std::sqrt(2.0 / 27.0) * PI * std::pow(x_cw_1e4K, 3) / 1.0e3;
+    const double s_cw_sp = std::sqrt(2.0 / 27.0) * PI * std::pow(x_cw_1e4K, 3) / atau0_sp;
+    struct SCoreRow {
+        double s_core, x_core;
+        ConvergenceRow row;
+    };
+    const std::vector<double> sc_list_32 = {0.08, 0.04, s_cw_1e3, 0.02, 0.01, 0.005, 0.0025};
+    std::vector<SCoreRow> cone_sc_32, cone_sc_48;
+    for (double sc_v : sc_list_32) {
+        const double x_v = std::pow(sc_v * 1.0e3 / (std::sqrt(2.0 / 27.0) * PI), 1.0 / 3.0);
+        cone_sc_32.push_back({sc_v, x_v, solve_cone_pde_3d(32, 16, 32, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false, 0.10, 0.16, 0.05, 0.12, sc_v, 5.0)});
+    }
+    for (double sc_v : {0.04, s_cw_1e3, 0.01, 0.005, 0.0025}) {
+        const double x_v = std::pow(sc_v * 1.0e3 / (std::sqrt(2.0 / 27.0) * PI), 1.0 / 3.0);
+        cone_sc_48.push_back({sc_v, x_v, solve_cone_pde_3d(48, 24, 48, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false, 0.10, 0.16, 0.05, 0.12, sc_v, 5.0)});
+    }
+    std::vector<ConvergenceRow> cone_conv_scw;
+    cone_conv_scw.push_back(solve_cone_pde_3d(16, 8, 16, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false, 0.10, 0.16, 0.05, 0.12, s_cw_1e3, 5.0));
+    cone_conv_scw.push_back(solve_cone_pde_3d(32, 16, 32, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false, 0.10, 0.16, 0.05, 0.12, s_cw_1e3, 5.0));
+    cone_conv_scw.push_back(solve_cone_pde_3d(64, 32, 64, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false, 0.10, 0.16, 0.05, 0.12, s_cw_1e3, 5.0));
+    struct SpSCoreRow {
+        double s_core_rel, s_core, mf_refl, mf_dir, ratio_dir_refl;
+        int it_refl, it_dir;
+    };
+    std::vector<SpSCoreRow> cone_sp_cap_sc, cone_sp_fill_sc;
+    for (double scr : {0.08, 0.04, 0.02, 0.01, 0.005}) {
+        const auto cr = solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.10, pd_sp, 0.0, false, true, false, 0.90, 0.905, 0.008, 0.012, scr * 0.10, 0.50);
+        const auto cd = solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.10, pd_sp, 0.0, true, true, false, 0.90, 0.905, 0.008, 0.012, scr * 0.10, 0.50);
+        cone_sp_cap_sc.push_back({scr, scr * 0.10, cr.M_F_total, cd.M_F_total, cd.M_F_total / cr.M_F_total, cr.iters, cd.iters});
+        const auto fr = solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.90, pd_sp, 0.0, false, true, false, 0.10, 0.16, 0.05, 0.108, scr * 0.90, 4.50);
+        const auto fd = solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.90, pd_sp, 0.0, true, true, false, 0.10, 0.16, 0.05, 0.108, scr * 0.90, 4.50);
+        cone_sp_fill_sc.push_back({scr, scr * 0.90, fr.M_F_total, fd.M_F_total, fd.M_F_total / fr.M_F_total, fr.iters, fd.iters});
+    }
+
     // Independent 3D Monte Carlo cross-validation (x_cw=1.0 stays deeply thick at tau0=100, a=0.01)
     std::vector<MCRow> mc_rows;
     mc_rows.push_back(run_lya_mc_slab(100.0, 1.0e-2, 400, 0.0, 3806001ULL));
@@ -1560,6 +1655,25 @@ void write_json(const std::string& path) {
     const double lcrit_lya_pd0 = bisect_leak_crit(false, 0.0, 1500);
     const double lcrit_lya_pd4e9 = bisect_leak_crit(false, 4.0e-9, 1500);
     const double lcrit_lya_pd1e8 = bisect_leak_crit(false, 1.0e-8, 1500);
+
+    // Revision-3 sensitivity of breakout threshold L_crit to R_init_au, f_H2, pd_HI, and T_lya
+    std::vector<ThresholdRow> th_grid, th_pd, th_Tlya;
+    for (double r0 : {0.6, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0}) {
+        for (double fh2 : {0.0, 1.0e-6, 1.0e-5, 1.0e-4, 3.0e-4, 1.0e-3}) {
+            th_grid.push_back(eval_threshold_row(true, r0, fh2, 1.0e4, 4.0e-9, 1500));
+        }
+    }
+    for (double fh2 : {0.0, 1.0e-5, 1.0e-4}) {
+        for (double pdh : {0.0, 4.0e-9, 1.0e-8}) {
+            th_pd.push_back(eval_threshold_row(true, 1.0, fh2, 1.0e4, pdh, 1500));
+        }
+    }
+    for (double fh2 : {0.0, 1.0e-5, 1.0e-4, 1.0e-3}) {
+        th_pd.push_back(eval_threshold_row(false, 1.0, fh2, 1.0e4, 4.0e-9, 1500));
+    }
+    for (double Tl : {500.0, 1000.0, 3000.0, 5000.0, 10000.0}) {
+        th_Tlya.push_back(eval_threshold_row(true, 1.0, 1.0e-4, Tl, 4.0e-9, 1500));
+    }
 
     // Outer boundary cap & opening-angle & envelope-truncation sensitivity (reviewer point 1!)
     std::vector<SnowplowResult> bnd_sens;
@@ -1680,6 +1794,44 @@ void write_json(const std::string& path) {
     dump_conv("cone_wall_bc_sweep", cone_wall, true);
     dump_conv("cone_snowplow_cap_calib", cone_sp_cap, true);
     dump_conv("cone_snowplow_filled_calib", cone_sp_filled, true);
+    dump_conv("cone_conv_scw", cone_conv_scw, true);
+    auto dump_sc = [&](const std::string& key, const std::vector<SCoreRow>& rows) {
+        f << "    \"" << key << "\": [\n";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto& sr = rows[i];
+            const auto& r = sr.row;
+            f << "      {\"s_core\": " << sr.s_core << ", \"x_core\": " << sr.x_core
+              << ", \"nr\": " << r.nr << ", \"nth\": " << r.nth << ", \"nsig\": " << r.nsig
+              << ", \"M_F\": " << r.M_F_total << ", \"f_esc\": " << r.f_esc
+              << ", \"x_bar\": " << r.x_peak_mean << ", \"iters\": " << r.iters
+              << ", \"residual\": " << r.residual << "}"
+              << (i + 1 < rows.size() ? "," : "") << "\n";
+        }
+        f << "    ],\n";
+    };
+    dump_sc("cone_s_core_sensitivity", cone_sc_32);
+    dump_sc("cone_s_core_sensitivity_48", cone_sc_48);
+    auto dump_sp_sc = [&](const std::string& key, const std::vector<SpSCoreRow>& rows) {
+        f << "    \"" << key << "\": [\n";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto& r = rows[i];
+            f << "      {\"s_core_rel\": " << r.s_core_rel << ", \"s_core\": " << r.s_core
+              << ", \"M_F_refl\": " << r.mf_refl << ", \"M_F_dir\": " << r.mf_dir
+              << ", \"ratio_dir_over_refl\": " << r.ratio_dir_refl
+              << ", \"iters_refl\": " << r.it_refl << ", \"iters_dir\": " << r.it_dir << "}"
+              << (i + 1 < rows.size() ? "," : "") << "\n";
+        }
+        f << "    ],\n";
+    };
+    dump_sp_sc("cone_sp_cap_s_core", cone_sp_cap_sc);
+    dump_sp_sc("cone_sp_filled_s_core", cone_sp_fill_sc);
+    f << "    \"core_regularization_meta\": {\n";
+    f << "      \"s_core_default\": 0.04,\n";
+    f << "      \"x_cw_1e4K\": " << x_cw_1e4K << ",\n";
+    f << "      \"s_cw_a1e3\": " << s_cw_1e3 << ",\n";
+    f << "      \"x_at_s_core_004_a1e3\": " << std::pow(0.04 * 1.0e3 / (std::sqrt(2.0 / 27.0) * PI), 1.0 / 3.0) << ",\n";
+    f << "      \"s_cw_snowplow\": " << s_cw_sp << "\n";
+    f << "    },\n";
     f << "    \"pillbox_modal\": {\n";
     f << "      \"L_cap_abs_face_20deg\": " << L_cap_abs_face_20 << ",\n";
     f << "      \"L_cap_abs_unif_20deg\": " << L_cap_abs_unif_20 << ",\n";
@@ -1754,6 +1906,32 @@ void write_json(const std::string& path) {
     f << "      \"lya_only_pd4e9\": " << lcrit_lya_pd4e9 << ",\n";
     f << "      \"lya_only_pd1e8\": " << lcrit_lya_pd1e8 << "\n";
     f << "    },\n";
+    auto dump_th = [&](const std::string& key, const std::vector<ThresholdRow>& rows) {
+        f << "    \"" << key << "\": [\n";
+        for (size_t i = 0; i < rows.size(); ++i) {
+            const auto& r = rows[i];
+            f << "      {\"use_jet\": " << (r.use_jet ? "true" : "false")
+              << ", \"R_init_au\": " << r.R_init_au
+              << ", \"f_H2\": " << r.f_H2
+              << ", \"T_lya\": " << r.T_lya
+              << ", \"pd_HI\": " << r.pd_HI
+              << ", \"p_h2_bx\": " << r.p_h2_bx
+              << ", \"L_crit\": " << r.L_crit
+              << ", \"f_Edd_init_L1\": " << r.f_Edd_init_L1
+              << ", \"M_F_init_L1\": " << r.M_F_init_L1
+              << ", \"F_grav_init\": " << r.F_grav_init
+              << ", \"F_ram_init\": " << r.F_ram_init
+              << ", \"F_jet_cone\": " << r.F_jet_cone
+              << ", \"N_HI_init_R\": " << r.N_HI_init_R
+              << ", \"a_voigt\": " << r.a_voigt
+              << ", \"sigma0_cm2\": " << r.sigma0_cm2 << "}"
+              << (i + 1 < rows.size() ? "," : "") << "\n";
+        }
+        f << "    ],\n";
+    };
+    dump_th("leak_threshold_grid", th_grid);
+    dump_th("leak_threshold_pd_interact", th_pd);
+    dump_th("leak_threshold_Tlya_sweep", th_Tlya);
     dump_sp("boundary_and_opening_sensitivity", bnd_sens, true);
     dump_sp("rk4_convergence", {rk_c1, rk_c2, rk_c3}, true);
     dump_sp("phase_grid", phase_grid, true);
