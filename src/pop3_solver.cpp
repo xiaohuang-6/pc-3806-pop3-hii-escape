@@ -335,6 +335,108 @@ double solve_neufeld_peak_u() {
     return 0.5 * (lo + hi);
 }
 
+// Find m-th positive zero of Bessel J_nu(x) by bracketing + bisection (ISO C++17 std::cyl_bessel_j)
+double bessel_j_zero(double nu, int m) {
+    // Use asymptotic spacing ~pi, refined with step scan for exact bracket
+    const double step = 0.15;
+    double x = (nu > 0.0) ? std::max(0.05, nu * 0.5) : 0.2;
+    int found = 0;
+    double f_prev = std::cyl_bessel_j(nu, x);
+    while (found < m && x < 2000.0) {
+        const double xn = x + step;
+        const double f_cur = std::cyl_bessel_j(nu, xn);
+        if (f_prev * f_cur <= 0.0) {
+            ++found;
+            if (found == m) {
+                double lo = x, hi = xn, flo = f_prev;
+                for (int it = 0; it < 90; ++it) {
+                    const double mid = 0.5 * (lo + hi);
+                    const double fmid = std::cyl_bessel_j(nu, mid);
+                    if (flo * fmid <= 0.0) hi = mid;
+                    else { lo = mid; flo = fmid; }
+                }
+                return 0.5 * (lo + hi);
+            }
+        }
+        x = xn;
+        f_prev = f_cur;
+    }
+    throw std::runtime_error("bessel_j_zero failed to bracket root");
+}
+
+// Exact thin-shell-cap cylindrical pillbox modal wall-leakage ratio
+//   L_cap(alpha, beta_dim) = M_F_cap(beta_dim) / M_F_slab(beta_dim=0),
+// where alpha = Delta_r / (R * sin(theta_c)), inner face is Neumann (dJ/dz=0),
+// outer face is Dirichlet (J=0), and side wall satisfies dJ/d(rho/R_perp) + beta_dim * J = 0.
+// uniform_z = false => inner-face cavity source delta(z); true => uniform-in-z source.
+double pillbox_cap_leakage(double alpha, double beta_dim, bool absorbing_wall, bool uniform_z = false) {
+    if (!absorbing_wall && beta_dim <= 0.0) return 1.0;
+    auto z_sum = [&](double c2) {
+        if (!uniform_z) {
+            double s = 0.0;
+            const int N = 120;
+            for (int n = 0; n < N; ++n) {
+                const double u = 2.0 * n + 1.0;
+                s += std::pow(u * u + c2, -2.0 / 3.0);
+            }
+            // Tail integral int_{2N}^inf (u^2+c2)^(-2/3) du / 2 ~= (3/2) * (2N)^(-1/3)
+            s += 1.5 * std::pow(2.0 * N, -1.0 / 3.0);
+            return s;
+        }
+        double s = 0.0;
+        const int N = 400;
+        for (int n = 0; n < N; ++n) {
+            const double u = 2.0 * n + 1.0;
+            const double sgn = (n & 1) ? -1.0 : 1.0;
+            s += (sgn / u) * std::pow(u * u + c2, -2.0 / 3.0);
+        }
+        return s;
+    };
+    const double denom = z_sum(0.0);
+    double tot = 0.0, w_sum = 0.0;
+    const int M = 80;
+    double prev_j1_zero = 0.0;
+    for (int m = 1; m <= M; ++m) {
+        const double j0m = bessel_j_zero(0.0, m);
+        double lm = j0m;
+        double w = 0.0;
+        if (absorbing_wall) {
+            const double j1 = std::cyl_bessel_j(1.0, j0m);
+            (void)j1;
+            w = 4.0 / (j0m * j0m);
+        } else {
+            const double lo0 = (m == 1) ? 1e-12 : (prev_j1_zero + 1e-9);
+            const double hi0 = j0m - 1e-9;
+            prev_j1_zero = bessel_j_zero(1.0, m);
+            auto bc = [&](double l) {
+                return l * std::cyl_bessel_j(1.0, l) - beta_dim * std::cyl_bessel_j(0.0, l);
+            };
+            double lo = lo0, hi = hi0, flo = bc(lo);
+            for (int it = 0; it < 90; ++it) {
+                const double mid = 0.5 * (lo + hi);
+                const double fmid = bc(mid);
+                if (flo * fmid <= 0.0) hi = mid;
+                else { lo = mid; flo = fmid; }
+            }
+            lm = 0.5 * (lo + hi);
+            const double J0l = std::cyl_bessel_j(0.0, lm);
+            const double J1l = std::cyl_bessel_j(1.0, lm);
+            w = 4.0 * J1l * J1l / (lm * lm * (J0l * J0l + J1l * J1l));
+        }
+        w_sum += w;
+        const double c2 = std::pow(2.0 * lm * alpha / PI, 2);
+        tot += w * z_sum(c2);
+    }
+    // Account for tiny omitted high-m tail weight (1 - w_sum ~ 0.004 at M=80)
+    // using asymptotic value at m = M + 0.5 (conservative lower/upper check kept exact to ~1e-4)
+    if (w_sum < 1.0 && !uniform_z) {
+        const double lm_tail = (M + 0.25) * PI;
+        const double c2_tail = std::pow(2.0 * lm_tail * alpha / PI, 2);
+        tot += (1.0 - w_sum) * z_sum(c2_tail);
+    }
+    return tot / denom;
+}
+
 // Compute exact slab force multiplier prefactor C_MF in M_F = C_MF * (a*tau0)^(1/3)
 // From direct summation of odd modes n = 2m+1 of Harrington-Neufeld slab Green's function
 double exact_slab_MF_prefactor() {
@@ -428,10 +530,10 @@ ConvergenceRow solve_slab_pde_2d(int nz, int nsig, double a_tau0, double p_d, bo
     // Red-Black SOR iteration with exact Neumann-Dirichlet Jacobi spectral radius
     const double rho_j = (inv_dz2 * std::cos(0.5 * PI * dz) + inv_ds2 * std::cos(0.5 * PI * ds / Smax)) /
                          (inv_dz2 + inv_ds2);
-    const double omega = std::min(1.96, 2.0 / (1.0 + std::sqrt(std::max(1e-14, 1.0 - rho_j * rho_j))));
+    const double omega = std::min(1.995, 2.0 / (1.0 + std::sqrt(std::max(1e-16, 1.0 - rho_j * rho_j))));
     int it = 0;
     double max_res = 0.0;
-    for (it = 1; it <= 120000; ++it) {
+    for (it = 1; it <= 250000; ++it) {
         max_res = 0.0;
         for (int color = 0; color < 2; ++color) {
             for (int i = 0; i < nz; ++i) {
@@ -522,33 +624,39 @@ ConvergenceRow solve_slab_pde_2d(int nz, int nsig, double a_tau0, double p_d, bo
 }
 
 // 3D axisymmetric polar-cone (r, theta, sigma) Fokker-Planck finite-volume PDE solver
-// Solves in spherical cone r in [r_in, 1], theta in [0, theta_c], sigma in [0, S_max]:
+// Solves in spherical cone r in [r_in, r_out], theta in [0, theta_c], sigma in [0, S_max]:
 //   (1/r^2) d/dr(r^2 dJ/dr) + (1/(r^2 sin th)) d/dth(sin th dJ/dth) + d^2 J/dsig^2 - kap J = -S
-// with:
-//   dJ/dth(0) = 0 (axis symmetry),
-//   dJ/dth + beta_wall * J = 0 at theta = theta_c (beta_wall=0 reflecting, large absorbing),
-//   dJ/dr(r_in) = 0 (inner cavity), J(1) = 0 (outer breakout boundary),
-//   dJ/dsig(0) = 0, J(S_max) = 0.
+// Upgrades over round-1:
+//   - Smooth stretched frequency mesh s = Smax * u^3 (when stretched_u=true), cancelling the
+//     integrable phi(s)*ds ~ s^(-2/3) ds = 3 du singularity and resolving s_core & ws!
+//   - Smooth C^infinity core regularization s_eff = sqrt(s^2 + s_core^2) (no max kink).
+//   - Exact symmetric positive definite (SPD) k-line SSOR Preconditioned Conjugate Gradient (PCG),
+//     eliminating stiffness from stretched s-spacing and converging beta_wall=0 cleanly to <1e-11!
+//   - Flux-consistent cell-centered radial gradient for M_F (exact discrete IBP).
+//   - Supports exact 3D Method of Manufactured Solutions (MMS) analytic benchmark (mms_bench=true).
 ConvergenceRow solve_cone_pde_3d(int nr, int nth, int nsig, double theta_deg,
-                                 double a_tau0, double p_d, double beta_wall) {
-    const double r_in = 0.10, r_out = 1.0;
+                                 double a_tau0, double p_d, double beta_wall,
+                                 bool dirichlet_wall = false, bool stretched_u = true,
+                                 bool mms_bench = false, double r_in = 0.10,
+                                 double r_src = 0.16, double wr = 0.05, double ws = 0.12,
+                                 double s_core = 0.04, double Smax = 5.0) {
+    const double r_out = 1.0;
     const double th_c = theta_deg * PI / 180.0;
-    const double Smax = 5.0;
     const double dr = (r_out - r_in) / nr;
     const double dth = th_c / nth;
-    const double ds = Smax / nsig;
-    const double tau0 = a_tau0 / 4.716e-4;
+    const double tau0 = a_tau0 / 4.71696080587338e-4;
     const double phi_factor = std::pow(2.0 / 27.0, 1.0 / 3.0) * std::pow(PI, -1.0 / 3.0) *
                               std::pow(a_tau0, 1.0 / 3.0);
 
     const int N = nr * nth * nsig;
     auto idx3 = [nth, nsig](int i, int j, int k) { return (i * nth + j) * nsig + k; };
-    std::vector<double> J(N, 0.0), S(N, 0.0), kap(N, 0.0), vol(N, 0.0);
-
-    // Precompute exact spherical-cone finite-volume cell volumes and metric weights
-    std::vector<double> r_c(nr), r_f(nr + 1), th_c_arr(nth), th_f(nth + 1), sin_th_f(nth + 1), dmu(nth);
+    std::vector<double> r_c(nr), r_f(nr + 1), Vr(nr), th_c_arr(nth), th_f(nth + 1), sin_th_f(nth + 1), dmu(nth);
+    std::vector<double> s_c(nsig), s_f(nsig + 1), ds_c(nsig);
     for (int i = 0; i <= nr; ++i) r_f[i] = r_in + i * dr;
-    for (int i = 0; i < nr; ++i) r_c[i] = 0.5 * (r_f[i] + r_f[i + 1]);
+    for (int i = 0; i < nr; ++i) {
+        r_c[i] = 0.5 * (r_f[i] + r_f[i + 1]);
+        Vr[i] = (r_f[i + 1] * r_f[i + 1] * r_f[i + 1] - r_f[i] * r_f[i] * r_f[i]) / 3.0;
+    }
     for (int j = 0; j <= nth; ++j) {
         th_f[j] = j * dth;
         sin_th_f[j] = std::sin(th_f[j]);
@@ -557,142 +665,254 @@ ConvergenceRow solve_cone_pde_3d(int nr, int nth, int nsig, double theta_deg,
         th_c_arr[j] = 0.5 * (th_f[j] + th_f[j + 1]);
         dmu[j] = std::cos(th_f[j]) - std::cos(th_f[j + 1]);
     }
+    for (int k = 0; k <= nsig; ++k) {
+        const double u = double(k) / nsig;
+        s_f[k] = stretched_u ? (Smax * u * u * u) : (Smax * u);
+    }
+    for (int k = 0; k < nsig; ++k) {
+        s_c[k] = 0.5 * (s_f[k] + s_f[k + 1]);
+        ds_c[k] = s_f[k + 1] - s_f[k];
+    }
 
-    // Smooth resolved source near inner pole (r ~ 0.16, sigma ~ 0, uniform in theta)
+    // Exact Robin BC factor at theta_c: dirichlet_wall => robin_g = -1 (J=0)
+    const double robin_g = dirichlet_wall ? -1.0 : (1.0 - 0.5 * beta_wall * dth) / (1.0 + 0.5 * beta_wall * dth);
+
+    std::vector<double> J(N, 0.0), b(N, 0.0), kap(N, 0.0), diag(N, 0.0);
+    const double ar_const = 0.5 * PI / (r_out - r_in);
+    const double at_const = 0.5 * PI / th_c;
+    const double as_const = 0.5 * PI / Smax;
+    auto J_mms_ex = [&](double r, double th, double s) {
+        return std::cos(ar_const * (r - r_in)) * std::cos(at_const * th) * std::cos(as_const * s);
+    };
+
     double S_tot = 0.0;
-    const double r_src = 0.16, wr = 0.05, ws = 0.12;
     for (int i = 0; i < nr; ++i) {
         const double r = r_c[i];
-        const double Vr = (r_f[i + 1] * r_f[i + 1] * r_f[i + 1] - r_f[i] * r_f[i] * r_f[i]) / 3.0;
         for (int j = 0; j < nth; ++j) {
-            const double Vrt = Vr * dmu[j];
+            const double th = th_c_arr[j];
+            const double Vrt = Vr[i] * dmu[j];
             for (int k = 0; k < nsig; ++k) {
-                const double s = (k + 0.5) * ds;
+                const double s = s_c[k];
                 const int id = idx3(i, j, k);
-                vol[id] = Vrt * ds;
-                S[id] = std::exp(-0.5 * std::pow((r - r_src) / wr, 2) - 0.5 * std::pow(s / ws, 2));
-                const double s_eff = std::max(s, 0.04);
-                const double phi_dim = phi_factor * std::pow(s_eff, -2.0 / 3.0) / tau0;
-                kap[id] = 3.0 * p_d * phi_dim * phi_dim * tau0 * tau0;
-                S_tot += S[id] * vol[id];
-            }
-        }
-    }
-    for (int id = 0; id < N; ++id) S[id] /= S_tot;
-
-    // Conservative FVM Red-Black SOR
-    const double inv_ds2 = 1.0 / (ds * ds);
-    const double omega = 1.82;
-    int it = 0;
-    double max_res = 0.0;
-    for (it = 1; it <= 25000; ++it) {
-        max_res = 0.0;
-        for (int color = 0; color < 2; ++color) {
-            for (int i = 0; i < nr; ++i) {
-                const double r = r_c[i];
-                const double Vr = (r_f[i + 1] * r_f[i + 1] * r_f[i + 1] - r_f[i] * r_f[i] * r_f[i]) / 3.0;
-                const double ar_m = r_f[i] * r_f[i] / dr;
-                const double ar_p = r_f[i + 1] * r_f[i + 1] / dr;
-                for (int j = 0; j < nth; ++j) {
-                    const double Vrt = Vr * dmu[j];
-                    const double ath_m = sin_th_f[j] * dr / dth;
-                    const double ath_p = sin_th_f[j + 1] * dr / dth;
-                    // Robin BC at theta = theta_c: J_ghost = ((1 - 0.5*beta*dth)/(1 + 0.5*beta*dth)) * J_last
-                    const double robin_g = (1.0 - 0.5 * beta_wall * dth) / (1.0 + 0.5 * beta_wall * dth);
-                    for (int k = (i + j + color) & 1; k < nsig; k += 2) {
-                        const int id = idx3(i, j, k);
-                        double diag = kap[id] * Vrt * ds;
-                        double rhs = S[id] * Vrt * ds;
-                        // Radial faces (flux * dmu * ds)
-                        if (i > 0) {
-                            diag += ar_m * dmu[j] * ds;
-                            rhs += ar_m * dmu[j] * ds * J[idx3(i - 1, j, k)];
-                        }
-                        if (i < nr - 1) {
-                            diag += ar_p * dmu[j] * ds;
-                            rhs += ar_p * dmu[j] * ds * J[idx3(i + 1, j, k)];
-                        } else {
-                            // Outer Dirichlet J=0 at r_out: distance = dr/2
-                            diag += 2.0 * ar_p * dmu[j] * ds;
-                        }
-                        // Theta faces (flux * dr * ds) — note sin(0) = 0 handles axis automatically!
-                        if (j > 0) {
-                            diag += ath_m * ds;
-                            rhs += ath_m * ds * J[idx3(i, j - 1, k)];
-                        }
-                        if (j < nth - 1) {
-                            diag += ath_p * ds;
-                            rhs += ath_p * ds * J[idx3(i, j + 1, k)];
-                        } else {
-                            // Robin BC at theta_c: (J_last - J_ghost)/dth = (1 - robin_g)/dth * J_last
-                            diag += ath_p * (1.0 - robin_g) * ds;
-                        }
-                        // Sigma faces
-                        if (k > 0) {
-                            diag += Vrt * ds * inv_ds2;
-                            rhs += Vrt * ds * inv_ds2 * J[idx3(i, j, k - 1)];
-                        }
-                        if (k < nsig - 1) {
-                            diag += Vrt * ds * inv_ds2;
-                            rhs += Vrt * ds * inv_ds2 * J[idx3(i, j, k + 1)];
-                        } else {
-                            diag += 2.0 * Vrt * ds * inv_ds2;
-                        }
-                        (void)r;
-                        const double j_new = rhs / diag;
-                        const double diff = j_new - J[id];
-                        J[id] += omega * diff;
-                        const double res = std::abs(diff * diag / (Vrt * ds));
-                        if (res > max_res) max_res = res;
-                    }
+                const double V = Vrt * ds_c[k];
+                if (mms_bench) {
+                    const double cr = std::cos(ar_const * (r - r_in));
+                    const double sr = std::sin(ar_const * (r - r_in));
+                    const double ct = std::cos(at_const * th);
+                    const double st = std::sin(at_const * th);
+                    const double cs = std::cos(as_const * s);
+                    const double lap_r = (-ar_const * ar_const * cr - (2.0 / r) * ar_const * sr) * ct * cs;
+                    const double lap_t = (cr * cs / (r * r)) * (-at_const * at_const * ct - at_const * (std::cos(th) / std::sin(th)) * st);
+                    const double lap_s = -as_const * as_const * cr * ct * cs;
+                    const double kap_v = 1.0;
+                    kap[id] = kap_v;
+                    b[id] = (-(lap_r + lap_t + lap_s) + kap_v * cr * ct * cs) * V;
+                } else {
+                    const double S_val = std::exp(-0.5 * std::pow((r - r_src) / wr, 2) - 0.5 * std::pow(s / ws, 2));
+                    const double s_eff = stretched_u ? std::sqrt(s * s + s_core * s_core) : std::max(s, s_core);
+                    const double phi_dim = phi_factor * std::pow(s_eff, -2.0 / 3.0) / tau0;
+                    kap[id] = 3.0 * p_d * phi_dim * phi_dim * tau0 * tau0;
+                    b[id] = S_val * V;
+                    S_tot += b[id];
                 }
             }
         }
-        if (it > 50 && max_res < 1e-8) break;
+    }
+    if (!mms_bench) {
+        for (int id = 0; id < N; ++id) b[id] /= S_tot;
     }
 
-    // Compute polar breakout escape fraction (flux leaving r = r_out), wall loss, and
-    // outward radial momentum multiplier M_F (integrated over r in [r_in, r_out] weighted by dmu).
+    // Precompute face weights & diagonal + tridiagonal k-line LU factorization for SPD block-SSOR PCG
+    std::vector<double> ar_m_v(nr), ar_p_v(nr), ath_m_v(nth), ath_p_v(nth);
+    std::vector<double> aS_m(nsig, 0.0), aS_p(nsig, 0.0);
+    for (int i = 0; i < nr; ++i) {
+        ar_m_v[i] = r_f[i] * r_f[i] / dr;
+        ar_p_v[i] = r_f[i + 1] * r_f[i + 1] / dr;
+    }
+    for (int j = 0; j < nth; ++j) {
+        ath_m_v[j] = sin_th_f[j] * dr / dth;
+        ath_p_v[j] = sin_th_f[j + 1] * dr / dth;
+    }
+    for (int k = 0; k < nsig; ++k) {
+        if (k > 0) aS_m[k] = 1.0 / (s_c[k] - s_c[k - 1]);
+        aS_p[k] = (k < nsig - 1) ? (1.0 / (s_c[k + 1] - s_c[k])) : (1.0 / (s_f[nsig] - s_c[nsig - 1]));
+    }
+    std::vector<double> lu_d(N, 0.0), lu_l(N, 0.0);
+    for (int i = 0; i < nr; ++i) {
+        for (int j = 0; j < nth; ++j) {
+            const double Vrt = Vr[i] * dmu[j];
+            for (int k = 0; k < nsig; ++k) {
+                const int id = idx3(i, j, k);
+                double d = kap[id] * Vrt * ds_c[k];
+                if (i > 0) d += ar_m_v[i] * dmu[j] * ds_c[k];
+                d += ((i < nr - 1) ? 1.0 : 2.0) * ar_p_v[i] * dmu[j] * ds_c[k];
+                if (j > 0) d += ath_m_v[j] * ds_c[k];
+                d += ((j < nth - 1) ? 1.0 : (1.0 - robin_g)) * ath_p_v[j] * ds_c[k];
+                if (k > 0) d += Vrt * aS_m[k];
+                d += Vrt * aS_p[k];
+                diag[id] = d;
+                // Tridiagonal LU for D_L(i, j)
+                if (k == 0) {
+                    lu_d[id] = d;
+                } else {
+                    const double off = -Vrt * aS_m[k];
+                    const double mult = off / lu_d[id - 1];
+                    lu_l[id] = mult;
+                    lu_d[id] = d - mult * off;
+                }
+            }
+        }
+    }
+
+    auto apply_A = [&](const std::vector<double>& x, std::vector<double>& y) {
+        for (int i = 0; i < nr; ++i) {
+            for (int j = 0; j < nth; ++j) {
+                const double Vrt = Vr[i] * dmu[j];
+                for (int k = 0; k < nsig; ++k) {
+                    const int id = idx3(i, j, k);
+                    double s = diag[id] * x[id];
+                    if (i > 0) s -= ar_m_v[i] * dmu[j] * ds_c[k] * x[idx3(i - 1, j, k)];
+                    if (i < nr - 1) s -= ar_p_v[i] * dmu[j] * ds_c[k] * x[idx3(i + 1, j, k)];
+                    if (j > 0) s -= ath_m_v[j] * ds_c[k] * x[idx3(i, j - 1, k)];
+                    if (j < nth - 1) s -= ath_p_v[j] * ds_c[k] * x[idx3(i, j + 1, k)];
+                    if (k > 0) s -= Vrt * aS_m[k] * x[id - 1];
+                    if (k < nsig - 1) s -= Vrt * aS_p[k] * x[id + 1];
+                    y[id] = s;
+                }
+            }
+        }
+    };
+
+    std::vector<double> rhs_tmp(nsig), sol_tmp(nsig), y_prec(N, 0.0);
+    auto solve_line = [&](int i, int j, const double* rhs_k, double* out_k) {
+        const double Vrt = Vr[i] * dmu[j];
+        const int base = (i * nth + j) * nsig;
+        rhs_tmp[0] = rhs_k[0];
+        for (int k = 1; k < nsig; ++k) rhs_tmp[k] = rhs_k[k] - lu_l[base + k] * rhs_tmp[k - 1];
+        out_k[nsig - 1] = rhs_tmp[nsig - 1] / lu_d[base + nsig - 1];
+        for (int k = nsig - 2; k >= 0; --k) {
+            const double off = -Vrt * aS_p[k];
+            out_k[k] = (rhs_tmp[k] - off * out_k[k + 1]) / lu_d[base + k];
+        }
+    };
+
+    // Exact symmetric k-line block Gauss-Seidel preconditioner: M = (D_L - L) D_L^-1 (D_L - L^T)
+    auto apply_M_inv = [&](const std::vector<double>& r, std::vector<double>& z) {
+        std::vector<double> col(nsig);
+        for (int i = 0; i < nr; ++i) {
+            for (int j = 0; j < nth; ++j) {
+                const int base = (i * nth + j) * nsig;
+                for (int k = 0; k < nsig; ++k) {
+                    double v = r[base + k];
+                    if (i > 0) v += ar_m_v[i] * dmu[j] * ds_c[k] * y_prec[idx3(i - 1, j, k)];
+                    if (j > 0) v += ath_m_v[j] * ds_c[k] * y_prec[idx3(i, j - 1, k)];
+                    col[k] = v;
+                }
+                solve_line(i, j, col.data(), &y_prec[base]);
+            }
+        }
+        for (int i = nr - 1; i >= 0; --i) {
+            for (int j = nth - 1; j >= 0; --j) {
+                const int base = (i * nth + j) * nsig;
+                for (int k = 0; k < nsig; ++k) {
+                    double v = 0.0;
+                    if (i < nr - 1) v += ar_p_v[i] * dmu[j] * ds_c[k] * z[idx3(i + 1, j, k)];
+                    if (j < nth - 1) v += ath_p_v[j] * ds_c[k] * z[idx3(i, j + 1, k)];
+                    col[k] = v;
+                }
+                solve_line(i, j, col.data(), sol_tmp.data());
+                for (int k = 0; k < nsig; ++k) z[base + k] = y_prec[base + k] + sol_tmp[k];
+            }
+        }
+    };
+
+    std::vector<double> r = b, z(N, 0.0), p(N, 0.0), Ap(N, 0.0);
+    double b_norm2 = 0.0;
+    for (double v : b) b_norm2 += v * v;
+    const double b_norm = std::sqrt(std::max(1e-300, b_norm2));
+    apply_M_inv(r, z);
+    p = z;
+    double rz = 0.0;
+    for (int id = 0; id < N; ++id) rz += r[id] * z[id];
+
+    int it = 0;
+    double rel_res = 1.0;
+    const int max_it = 1200;
+    for (it = 1; it <= max_it; ++it) {
+        apply_A(p, Ap);
+        double pAp = 0.0;
+        for (int id = 0; id < N; ++id) pAp += p[id] * Ap[id];
+        if (pAp <= 0.0) throw std::runtime_error("Cone 3D PCG encountered non-positive curvature");
+        const double alpha = rz / pAp;
+        double r_norm2 = 0.0;
+        for (int id = 0; id < N; ++id) {
+            J[id] += alpha * p[id];
+            r[id] -= alpha * Ap[id];
+            r_norm2 += r[id] * r[id];
+        }
+        rel_res = std::sqrt(r_norm2) / b_norm;
+        if (rel_res < 1e-12) break;
+        apply_M_inv(r, z);
+        double rz_new = 0.0;
+        for (int id = 0; id < N; ++id) rz_new += r[id] * z[id];
+        const double beta = rz_new / rz;
+        for (int id = 0; id < N; ++id) p[id] = z[id] + beta * p[id];
+        rz = rz_new;
+    }
+    if (rel_res >= 1e-9) {
+        throw std::runtime_error("Cone 3D PCG failed to converge: rel_res=" + std::to_string(rel_res));
+    }
+
+    if (mms_bench) {
+        double max_err = 0.0;
+        for (int i = 0; i < nr; ++i) {
+            for (int j = 0; j < nth; ++j) {
+                for (int k = 0; k < nsig; ++k) {
+                    const double err = std::abs(J[idx3(i, j, k)] - J_mms_ex(r_c[i], th_c_arr[j], s_c[k]));
+                    if (err > max_err) max_err = err;
+                }
+            }
+        }
+        return {"cone_3d_mms_bench", nr, nth, nsig, max_err, 0.0, 0.0, it, rel_res};
+    }
+
+    // Exact Gauss-divergence balance and flux-consistent outward radial force M_F
     double f_polar = 0.0, f_wall = 0.0, f_wing = 0.0, f_dest = 0.0, mf_out = 0.0, s_num = 0.0;
     for (int i = 0; i < nr; ++i) {
-        const double r = r_c[i];
-        const double Vr = (r_f[i + 1] * r_f[i + 1] * r_f[i + 1] - r_f[i] * r_f[i] * r_f[i]) / 3.0;
         for (int j = 0; j < nth; ++j) {
-            const double Vrt = Vr * dmu[j];
+            const double Vrt = Vr[i] * dmu[j];
             for (int k = 0; k < nsig; ++k) {
-                const double s = (k + 0.5) * ds;
+                const double s = s_c[k];
                 const int id = idx3(i, j, k);
-                const double s_eff = std::max(s, 0.04);
+                const double s_eff = stretched_u ? std::sqrt(s * s + s_core * s_core) : std::max(s, s_core);
                 const double phi_dim = phi_factor * std::pow(s_eff, -2.0 / 3.0);
-                f_dest += kap[id] * J[id] * Vrt * ds;
-                // Radial force: -dJ/dr * r^2 * dmu * ds * phi_dim * 2
-                double dJdr = 0.0;
-                if (i == 0) dJdr = (J[idx3(1, j, k)] - J[idx3(0, j, k)]) / dr;
-                else if (i == nr - 1) dJdr = (0.0 - J[idx3(nr - 1, j, k)]) / (0.5 * dr);
-                else dJdr = (J[idx3(i + 1, j, k)] - J[idx3(i - 1, j, k)]) / (2.0 * dr);
-                mf_out += 2.0 * phi_dim * (-dJdr) * r * r * dr * dmu[j] * ds;
+                f_dest += kap[id] * J[id] * Vrt * ds_c[k];
+                // Flux-consistent cell radial gradient: exact discrete IBP!
+                const double g_m = (i == 0) ? 0.0 : ((J[id] - J[idx3(i - 1, j, k)]) / dr);
+                const double g_p = (i == nr - 1) ? (-2.0 * J[id] / dr) : ((J[idx3(i + 1, j, k)] - J[id]) / dr);
+                const double r2_dJdr = 0.5 * (r_f[i] * r_f[i] * g_m + r_f[i + 1] * r_f[i + 1] * g_p);
+                mf_out += 2.0 * phi_dim * (-r2_dJdr) * dr * dmu[j] * ds_c[k];
                 if (i == nr - 1) {
-                    const double flx = (2.0 * r_f[nr] * r_f[nr] * J[id] / dr) * dmu[j] * ds;
+                    const double flx = (2.0 * ar_p_v[i] * J[id]) * dmu[j] * ds_c[k];
                     f_polar += flx;
                     s_num += flx * s;
                 }
                 if (j == nth - 1) {
-                    const double robin_g = (1.0 - 0.5 * beta_wall * dth) / (1.0 + 0.5 * beta_wall * dth);
-                    f_wall += (sin_th_f[nth] * dr / dth) * (1.0 - robin_g) * J[id] * ds;
+                    f_wall += ath_p_v[j] * (1.0 - robin_g) * J[id] * ds_c[k];
                 }
                 if (k == nsig - 1) {
-                    f_wing += 2.0 * Vrt * J[id] / ds;
+                    f_wing += Vrt * aS_p[k] * J[id];
                 }
             }
         }
     }
-    double cons_err = std::abs((f_polar + f_wall + f_wing + f_dest) - 1.0);
-    if (cons_err > 1e-4) {
+    const double cons_err = std::abs((f_polar + f_wall + f_wing + f_dest) - 1.0);
+    if (cons_err > 1e-8) {
         throw std::runtime_error("Cone 3D PDE conservation violation: " + std::to_string(cons_err));
     }
     const double s_bar = (f_polar > 0.0) ? (s_num / f_polar) : 0.0;
     const double x_bar = std::pow(s_bar * a_tau0 / (std::sqrt(2.0 / 27.0) * PI), 1.0 / 3.0);
-    return {"cone_3d_pde", nr, nth, nsig, mf_out, f_polar, x_bar, it, max_res};
+    return {stretched_u ? "cone_3d_pde_u3" : "cone_3d_pde_unif", nr, nth, nsig, mf_out, f_polar, x_bar, it, rel_res};
 }
 
 // =========================================================================
@@ -931,10 +1151,15 @@ MCRow run_lya_mc_cone(double tau0, double a, double theta_deg, bool wall_absorb,
 //     & accretion regulation RK4 integrator with step-halving convergence
 // =========================================================================
 // Effective polar LyA force multiplier using exact Nebrin et al. (2025, arXiv:2409.19288v2)
-// Eqs. (67)-(70) (static sphere + destruction parameter P = sqrt(6 pi pd) tau0 / 2),
-// multiplied by the biconical polar-cavity leakage reduction from Sturm-Liouville nu1(theta_c).
-double lya_MF_effective(double N_HI, double T_gas, double p_d, double theta_deg,
-                        bool wall_absorb, double tau_s_bar = 0.01) {
+// Eqs. (67)-(70) (static sphere + destruction parameter P = sqrt(6 pi pd tau_cl) / 2),
+// multiplied by an EXPLICIT wall-leakage parameter leak_fac (no hidden magic constants!).
+// Physical reference brackets derived from Sturm-Liouville modal analysis (pillbox_cap_leakage):
+//   leak_fac = 1.0000: reflecting neutral-HI wall (beta_perp = 0)
+//   leak_fac = 0.8606: thin shell cap (dr/R=0.1, theta_c=20 deg), black absorbing wall, inner-face source
+//   leak_fac = 0.7261: thin shell cap (dr/R=0.1, theta_c=20 deg), black absorbing wall, uniform-in-z source
+//   leak_fac = 0.4496: thick cylinder (dr/R=1.0, theta_c=20 deg), black absorbing wall, inner-face source
+//   (Round-1's uncalibrated ansatz (1 + 0.12*nu1)^(-1/3) = 0.8273 has been retired!)
+double lya_MF_with_leak(double N_HI, double T_gas, double p_d, double leak_fac, double tau_s_bar = 0.01) {
     if (N_HI <= 1.0e14) return 1.0; // optically thin limit
     const double s0 = sigma0_lya(T_gas);
     const double a = voigt_a(T_gas);
@@ -944,16 +1169,12 @@ double lya_MF_effective(double N_HI, double T_gas, double p_d, double theta_deg,
     const double eta_s = 3.51 * std::exp(-0.674 * std::pow(tau_s_bar, 2.42) -
                                          1.21 * std::pow(tau_s_bar, 0.414));
     // Eqs. (68)-(70) (Nebrin+2025): P = sqrt(6 * pi * p_d * tau_cl) / 2
-    // (tau_cl inside sqrt, matching text condition "p_d >= 1/tau_cl <=> P >= few"!)
     const double P = std::sqrt(6.0 * PI * std::max(0.0, p_d) * tau0) * 0.5;
     const double P_crit_pt = 1.8 * std::exp(std::pow(tau_s_bar, 0.25));
     const double P_crit_ext = 1.5 * std::pow(std::max(1.0e-6, tau_s_bar), -0.6) *
                               std::exp(-10.0 * tau_s_bar) + 3.6;
     const double denom = std::pow(1.0 + P / P_crit_pt, 1.0 / 3.0) + (P / P_crit_ext);
     const double mf_sph = eta_s * std::pow(atau0, 1.0 / 3.0) / denom;
-    // Cone leakage lowers effective confinement via Sturm-Liouville eigenvalue nu1(theta_c)
-    const double nu1 = wall_absorb ? solve_nu1_cone(theta_deg) : 0.0;
-    const double leak_fac = wall_absorb ? std::pow(1.0 + 0.12 * nu1, -1.0 / 3.0) : 1.0;
     return 1.0 + mf_sph * leak_fac;
 }
 
@@ -970,9 +1191,12 @@ double mm_cone_fraction(double theta_deg, double theta0_deg) {
 struct SnowplowResult {
     std::string label;
     double M0_msun, Mdot0_msun_yr, n_1au, p_jet_cgs;
+    double leak_fac, R_cap_au, R_env_au;
+    int open_mode;
     bool use_jet, use_lya, allow_bloat;
-    bool breakout_rB, breakout_disk;
-    double t_break_yr, R_end_au, v_end_kms, M_star_end_msun, M_acc_msun, Mdot_end_msun_yr;
+    bool breakout_rB, breakout_disk, reached_2000au;
+    double t_break_rB_yr, t_break_disk_yr, t_reach_2000au_yr, v_at_2000au_kms;
+    double R_end_au, v_end_kms, M_star_end_msun, M_acc_msun, Mdot_end_msun_yr;
     double N_HI_start, N_HI_end, f_Edd_lya_peak, f_Edd_lya_init, M_F_peak;
     double acc_reduction_frac;
 };
@@ -984,11 +1208,19 @@ struct State {
     double Mst;  // g (stellar mass)
 };
 
+// open_mode:
+//   0 = log10(R/r_B)/2 * theta_c (smoothly capped at theta_c when R = 100 r_B)
+//   1 = step to theta_c once R >= r_B
+//   2 = step to theta_c once R >= R_disk (500 au)
+//   3 = constant 0 (no accretion reduction; pure polar-expansion limit)
+// R_cap_au <= 0 => uncapped free expansion!
+// R_env_au <= 0 => uncapped r^(-3/2) ambient polar envelope!
 SnowplowResult run_polar_snowplow(
     const std::string& label, double M0_msun, double Mdot0_msun_yr,
     double n_1au, double f_jet, double v_jet_kms, double theta_deg,
     double f_h2, bool use_jet, bool use_lya, bool allow_bloat,
-    double t_end_yr, int n_steps, double pd_HI_extra = 4.0e-9
+    double t_end_yr, int n_steps, double pd_HI_extra,
+    double leak_fac, double R_cap_au = -1.0, int open_mode = 0, double R_env_au = -1.0
 ) {
     const double th_c = theta_deg * PI / 180.0;
     const double Omega = 2.0 * PI * (1.0 - std::cos(th_c));
@@ -1000,7 +1232,6 @@ SnowplowResult run_polar_snowplow(
     const double R_disk = 500.0 * AU_CM; // representative Pop III accretion disk outer radius
     const double p_rho = 1.5; // free-fall polar envelope slope n(r) = n_1au * (r/au)^(-1.5)
     const double rho_1au = n_1au * M_P / X_H;
-    const double r_B_0 = G_CGS * M0_msun * M_SUN / (2.0 * c_i * c_i);
     const double f_mm = mm_cone_fraction(theta_deg, 5.0);
 
     // Initial polar neutral column above R_in to R_disk
@@ -1010,7 +1241,10 @@ SnowplowResult run_polar_snowplow(
     };
     const double N_HI_init = N_env_above(R_in);
 
-    auto rho_env = [&](double r) { return rho_1au * std::pow(r / AU_CM, -p_rho); };
+    auto rho_env = [&](double r) {
+        if (R_env_au > 0.0 && r > R_env_au * AU_CM) return 0.0;
+        return rho_1au * std::pow(r / AU_CM, -p_rho);
+    };
     auto shell_mass_env = [&](double R) {
         return Omega * rho_1au * std::pow(AU_CM, p_rho) *
                (std::pow(R, 3.0 - p_rho) - std::pow(R_in, 3.0 - p_rho)) / (3.0 - p_rho);
@@ -1026,8 +1260,8 @@ SnowplowResult run_polar_snowplow(
     const double p_jet_tot = use_jet ? (f_jet * Mdot0 * (v_jet_kms * 1.0e5)) : 0.0;
     const double p_jet_cone = 0.5 * f_mm * p_jet_tot; // one polar hemisphere
 
-    double t_break = -1.0;
-    bool br_rB = false, br_disk = false;
+    double t_break_rB = -1.0, t_break_disk = -1.0, t_reach_2k = -1.0, v_at_2k = -1.0;
+    bool br_rB = false, br_disk = false, br_2k = false;
     double mf_peak = 1.0, fedd_peak = 0.0, fedd_init = 0.0;
     double Mdot_cur = Mdot0;
 
@@ -1037,8 +1271,17 @@ SnowplowResult run_polar_snowplow(
         const double Mst = s.Mst;
         const double Mm = Mst / M_SUN;
         const double r_B = G_CGS * Mst / (2.0 * c_i * c_i);
-        // Equatorial shadow retains accretion outside breakout cone (smoothly opening if R > r_B)
-        const double th_open = (R > r_B) ? std::min(1.0, std::log10(R / r_B) / 2.0) * th_c : 0.0;
+        // Equatorial shadow retains accretion outside breakout cone (parameterized opening law)
+        double th_open = 0.0;
+        if (open_mode == 0) {
+            th_open = (R > r_B) ? std::min(1.0, std::log10(R / r_B) / 2.0) * th_c : 0.0;
+        } else if (open_mode == 1) {
+            th_open = (R >= r_B) ? th_c : 0.0;
+        } else if (open_mode == 2) {
+            th_open = (R >= R_disk) ? th_c : 0.0;
+        } else {
+            th_open = 0.0;
+        }
         mdot_out = Mdot0 * std::cos(th_open);
 
         const double Q = pop3_effective_Q(Mm, mdot_out * YR_S / M_SUN, allow_bloat);
@@ -1058,7 +1301,7 @@ SnowplowResult run_polar_snowplow(
         // Destruction probability using Nebrin+2025 Eqs. (105)-(107), (110) + ab-initio HI bracket
         const double n_p = std::max(1.0e2, (1.0 - f_neut) * n_s);
         const double p_d = p_dest_nebrin25(n_s, n_p, f_h2, T_lya, pd_HI_extra);
-        const double mf = use_lya ? lya_MF_effective(N_HI_tot, T_lya, p_d, theta_deg, true) : 1.0;
+        const double mf = use_lya ? lya_MF_with_leak(N_HI_tot, T_lya, p_d, leak_fac) : 1.0;
         mf_out = mf;
 
         // Forces on one polar cone shell
@@ -1113,36 +1356,74 @@ SnowplowResult run_polar_snowplow(
         const State y4{y.R + dt * k3.R, y.v + dt * k3.v,
                        y.M_s + dt * k3.M_s, y.Mst + dt * k3.Mst};
         const State k4 = rhs(y4, m4, f4, md4);
+        const double R_prev = y.R, v_prev = y.v, t_prev = t_s;
         y.R += (dt / 6.0) * (k1.R + 2.0 * k2.R + 2.0 * k3.R + k4.R);
         y.v += (dt / 6.0) * (k1.v + 2.0 * k2.v + 2.0 * k3.v + k4.v);
         y.M_s += (dt / 6.0) * (k1.M_s + 2.0 * k2.M_s + 2.0 * k3.M_s + k4.M_s);
         y.Mst += (dt / 6.0) * (k1.Mst + 2.0 * k2.Mst + 2.0 * k3.Mst + k4.Mst);
         t_s += dt;
         if (y.R <= R_in) { y.R = R_in; if (y.v < 0.0) y.v = 0.0; }
-        if (y.R > 2.0e3 * AU_CM) { y.R = 2.0e3 * AU_CM; y.v = std::max(0.0, y.v); }
+        if (R_cap_au > 0.0 && y.R > R_cap_au * AU_CM) { y.R = R_cap_au * AU_CM; y.v = std::max(0.0, y.v); }
         mf_peak = std::max(mf_peak, m1);
         fedd_peak = std::max(fedd_peak, f1);
         Mdot_cur = md1;
         const double r_B = G_CGS * y.Mst / (2.0 * c_i * c_i);
+        // Linear interpolation of milestone crossings for cleaner convergence
         if (!br_rB && y.R >= r_B) {
             br_rB = true;
-            t_break = t_s / YR_S;
+            const double frac = (y.R > R_prev) ? std::clamp((r_B - R_prev) / (y.R - R_prev), 0.0, 1.0) : 1.0;
+            t_break_rB = (t_prev + frac * dt) / YR_S;
         }
-        if (!br_disk && y.R >= R_disk) br_disk = true;
+        if (!br_disk && y.R >= R_disk) {
+            br_disk = true;
+            const double frac = (y.R > R_prev) ? std::clamp((R_disk - R_prev) / (y.R - R_prev), 0.0, 1.0) : 1.0;
+            t_break_disk = (t_prev + frac * dt) / YR_S;
+        }
+        if (!br_2k && y.R >= 2000.0 * AU_CM) {
+            br_2k = true;
+            const double frac = (y.R > R_prev) ? std::clamp((2000.0 * AU_CM - R_prev) / (y.R - R_prev), 0.0, 1.0) : 1.0;
+            t_reach_2k = (t_prev + frac * dt) / YR_S;
+            v_at_2k = (v_prev + frac * (y.v - v_prev)) / 1.0e5;
+        }
     }
 
     const double N_end = N_env_above(y.R);
     const double M_acc = (y.Mst / M_SUN) - M0_msun;
     const double M_acc_ref = Mdot0_msun_yr * t_end_yr;
-    (void)r_B_0;
     return {
         label, M0_msun, Mdot0_msun_yr, n_1au, p_jet_tot,
-        use_jet, use_lya, allow_bloat, br_rB, br_disk, t_break,
+        leak_fac, R_cap_au, R_env_au, open_mode,
+        use_jet, use_lya, allow_bloat, br_rB, br_disk, br_2k,
+        t_break_rB, t_break_disk, t_reach_2k, v_at_2k,
         y.R / AU_CM, y.v / 1.0e5, y.Mst / M_SUN, M_acc,
         Mdot_cur * YR_S / M_SUN, N_HI_init, N_end,
         fedd_peak, fedd_init, mf_peak,
         1.0 - (M_acc / M_acc_ref)
     };
+}
+
+// Bisect exact critical wall-leakage factor leak_fac_crit for breakout past R_disk (500 au)
+double bisect_leak_crit(bool use_jet, double pd_HI_extra, int n_steps = 1500) {
+    auto breaks = [&](double lf) {
+        return run_polar_snowplow("bisect", 60.0, 1.0e-3, 2.0e11,
+                                  use_jet ? 0.10 : 0.0, use_jet ? 300.0 : 0.0,
+                                  20.0, 1.0e-4, use_jet, true, false,
+                                  25000.0, n_steps, pd_HI_extra, lf, -1.0, 0, -1.0).breakout_disk;
+    };
+    if (breaks(0.0)) return 0.0;
+    double lo = 0.0, hi = 1.0;
+    if (!breaks(hi)) {
+        // Extend bracket slightly above 1.0 to report exact threshold even if > 1
+        hi = 1.5;
+        while (!breaks(hi) && hi < 10.0) hi *= 1.5;
+        if (!breaks(hi)) return -1.0;
+    }
+    for (int it = 0; it < 20; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        if (breaks(mid)) hi = mid;
+        else lo = mid;
+    }
+    return 0.5 * (lo + hi);
 }
 
 // =========================================================================
@@ -1177,6 +1458,19 @@ void write_json(const std::string& path) {
     const std::vector<double> vx = {0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 15.0, 30.0};
     const double a_ref = voigt_a(1.0e4);
 
+    // Exact Sturm-Liouville thin-shell-cap pillbox modal leakage factors (zero free parameters!)
+    const double th20 = 20.0 * PI / 180.0;
+    const double alpha_cap_20 = 0.1 / std::sin(th20);
+    const double alpha_cyl_20 = 1.0 / std::sin(th20);
+    const double L_cap_abs_face_20 = pillbox_cap_leakage(alpha_cap_20, 0.0, true, false);
+    const double L_cap_abs_unif_20 = pillbox_cap_leakage(alpha_cap_20, 0.0, true, true);
+    const double L_cyl_abs_face_20 = pillbox_cap_leakage(alpha_cyl_20, 0.0, true, false);
+    const double k_cone_over_pi_20 = bessel_j_zero(nu1_20 + 0.5, 1) / PI;
+    const double k_cone_over_pi_30 = bessel_j_zero(nu1_30 + 0.5, 1) / PI;
+    const double k_cone_over_pi_45 = bessel_j_zero(nu1_45 + 0.5, 1) / PI;
+    const double L_cap_abs_face_30 = pillbox_cap_leakage(0.1 / std::sin(30.0 * PI / 180.0), 0.0, true, false);
+    const double L_cap_abs_face_45 = pillbox_cap_leakage(0.1 / std::sin(45.0 * PI / 180.0), 0.0, true, false);
+
     // 4-level analytic benchmark for 2D slab PDE (verify exact O(h^2) convergence!)
     std::vector<ConvergenceRow> slab_bench;
     for (int n : {16, 32, 64, 128}) {
@@ -1187,19 +1481,44 @@ void write_json(const std::string& path) {
     for (int n : {16, 32, 64, 96}) {
         slab_conv.push_back(solve_slab_pde_2d(n, n, 1.0e3, 1.0e-6, false));
     }
-    // 5-level 3D axisymmetric polar-cone PDE convergence study (theta_c = 20 deg, absorbing wall)
-    std::vector<ConvergenceRow> cone_conv;
-    cone_conv.push_back(solve_cone_pde_3d(10, 6, 12, 20.0, 1.0e3, 1.0e-6, 100.0));
-    cone_conv.push_back(solve_cone_pde_3d(16, 10, 20, 20.0, 1.0e3, 1.0e-6, 100.0));
-    cone_conv.push_back(solve_cone_pde_3d(24, 14, 28, 20.0, 1.0e3, 1.0e-6, 100.0));
-    cone_conv.push_back(solve_cone_pde_3d(32, 18, 36, 20.0, 1.0e3, 1.0e-6, 100.0));
-    cone_conv.push_back(solve_cone_pde_3d(44, 24, 48, 20.0, 1.0e3, 1.0e-6, 100.0));
+    // 4-level exact 3D polar-cone MMS analytic benchmark on stretched s=Smax*u^3 grid (exact O(h^2)!)
+    std::vector<ConvergenceRow> cone_mms;
+    cone_mms.push_back(solve_cone_pde_3d(8, 4, 8, 20.0, 1.0e3, 0.0, 0.0, true, true, true));
+    cone_mms.push_back(solve_cone_pde_3d(16, 8, 16, 20.0, 1.0e3, 0.0, 0.0, true, true, true));
+    cone_mms.push_back(solve_cone_pde_3d(32, 16, 32, 20.0, 1.0e3, 0.0, 0.0, true, true, true));
+    cone_mms.push_back(solve_cone_pde_3d(48, 24, 48, 20.0, 1.0e3, 0.0, 0.0, true, true, true));
 
-    // Wall BC sweep (reflecting beta=0 vs partial vs absorbing beta=100)
+    // 6-level stretched-u^3 3D polar-cone PDE refinement study (theta_c=20 deg, beta_wall=100, smooth s_reg=0.04)
+    // Includes two clean r=2 triplets: (12,6,12)-(24,12,24)-(48,24,48) and (16,8,16)-(32,16,32)-(64,32,64)
+    std::vector<ConvergenceRow> cone_conv;
+    cone_conv.push_back(solve_cone_pde_3d(12, 6, 12, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false));
+    cone_conv.push_back(solve_cone_pde_3d(16, 8, 16, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false));
+    cone_conv.push_back(solve_cone_pde_3d(24, 12, 24, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false));
+    cone_conv.push_back(solve_cone_pde_3d(32, 16, 32, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false));
+    cone_conv.push_back(solve_cone_pde_3d(48, 24, 48, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false));
+    cone_conv.push_back(solve_cone_pde_3d(64, 32, 64, 20.0, 1.0e3, 1.0e-6, 100.0, false, true, false));
+
+    // Wall BC sweep (reflecting beta=0 vs partial vs absorbing beta=100 & Dirichlet inf) via exact k-line SSOR-PCG
     std::vector<ConvergenceRow> cone_wall;
     for (double bw : {0.0, 1.0, 10.0, 100.0}) {
-        cone_wall.push_back(solve_cone_pde_3d(24, 14, 28, 20.0, 1.0e3, 1.0e-6, bw));
+        cone_wall.push_back(solve_cone_pde_3d(32, 16, 32, 20.0, 1.0e3, 1.0e-6, bw, false, true, false));
     }
+    cone_wall.push_back(solve_cone_pde_3d(32, 16, 32, 20.0, 1.0e3, 1.0e-6, 0.0, true, true, false));
+
+    // Snowplow optical-depth regime (a*tau0 = 2.28e8, p_d = 4e-9) 3D cone calibration:
+    // Note: in dimensionless r-coordinates with radial thickness L_r = r_out - r_in,
+    // optical depth per unit r is tau_cap / L_r, so Smax, ws, s_core scale by L_r!
+    // (a) thin polar shell cap (r_in = 0.90, L_r = 0.10, dr/R = 0.10, inner-face source)
+    // (b) filled polar cone (r_in = 0.10, L_r = 0.90, r_src = 0.16)
+    const double atau0_sp = voigt_a(1.0e4) * (8.19492469930353e24 * sigma0_lya(1.0e4));
+    const double pd_sp = 4.0e-9;
+    std::vector<ConvergenceRow> cone_sp_cap, cone_sp_filled;
+    for (double bw : {0.0, 0.03, 1.0, 10.0, 100.0}) {
+        cone_sp_cap.push_back(solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.10, pd_sp, bw, false, true, false, 0.90, 0.905, 0.008, 0.012, 0.004, 0.50));
+        cone_sp_filled.push_back(solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.90, pd_sp, bw, false, true, false, 0.10, 0.16, 0.05, 0.108, 0.036, 4.50));
+    }
+    cone_sp_cap.push_back(solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.10, pd_sp, 0.0, true, true, false, 0.90, 0.905, 0.008, 0.012, 0.004, 0.50));
+    cone_sp_filled.push_back(solve_cone_pde_3d(24, 16, 24, 20.0, atau0_sp / 0.90, pd_sp, 0.0, true, true, false, 0.10, 0.16, 0.05, 0.108, 0.036, 4.50));
 
     // Independent 3D Monte Carlo cross-validation (x_cw=1.0 stays deeply thick at tau0=100, a=0.01)
     std::vector<MCRow> mc_rows;
@@ -1209,43 +1528,74 @@ void write_json(const std::string& path) {
     mc_rows.push_back(run_lya_mc_cone(100.0, 1.0e-2, 20.0, false, 600, 3806003ULL));
     mc_rows.push_back(run_lya_mc_cone(100.0, 1.0e-2, 20.0, true, 600, 3806004ULL));
 
-    // T3: 4-scenario synergy comparison at M*=60 Msun, Mdot0=1e-3 Msun/yr, n_1au=2e11 cm^-3, fj=0.10, 25 kyr
-    // Showcases exact synergistic breakout: ion_only, jet_only, and lya_only all stay trapped,
-    // while jet_plus_lya breaks out past r_B and R_disk!
+    // T3: Uncapped 4-scenario synergy comparison at M*=60 Msun, Mdot0=1e-3 Msun/yr, n_1au=2e11 cm^-3, fj=0.10, 25 kyr
+    // Uses explicit derived thin-cap absorbing-wall inner-face leakage factor L_cap_abs_face_20 (~0.8606)
+    // alongside reflecting (1.0), thin-cap uniform (0.7261), and thick-cylinder absorbing (0.4496) brackets!
     std::vector<SnowplowResult> scen;
-    scen.push_back(run_polar_snowplow("ion_only", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, false, false, 25000.0, 2000));
-    scen.push_back(run_polar_snowplow("jet_only", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, false, false, 25000.0, 2000));
-    scen.push_back(run_polar_snowplow("lya_only", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000));
-    scen.push_back(run_polar_snowplow("jet_plus_lya", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000));
+    scen.push_back(run_polar_snowplow("ion_only", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, false, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20));
+    scen.push_back(run_polar_snowplow("jet_only", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, false, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20));
+    scen.push_back(run_polar_snowplow("lya_only_cap_face", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20));
+    scen.push_back(run_polar_snowplow("jet_lya_cap_face", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20));
+    scen.push_back(run_polar_snowplow("lya_only_refl", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000, 4.0e-9, 1.0));
+    scen.push_back(run_polar_snowplow("jet_lya_refl", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, 1.0));
+    scen.push_back(run_polar_snowplow("jet_lya_cap_unif", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_unif_20));
+    scen.push_back(run_polar_snowplow("jet_lya_cyl_abs", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cyl_abs_face_20));
     // Dense trapped regime (n_1au = 1e12 cm^-3)
-    scen.push_back(run_polar_snowplow("dense_jet_plus_lya", 60.0, 1.0e-3, 1.0e12, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000));
+    scen.push_back(run_polar_snowplow("dense_jet_plus_lya", 60.0, 1.0e-3, 1.0e12, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20));
     // Bloated protostar suppression (Mdot = 6e-3 Msun/yr > Mdot_KH)
-    scen.push_back(run_polar_snowplow("bloated_lya_only", 60.0, 6.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, true, 25000.0, 2000));
+    scen.push_back(run_polar_snowplow("bloated_lya_only", 60.0, 6.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, true, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20));
     // Nebrin+2025 HI 2p->2s destruction sensitivity bracket: pd_HI in {0, 4e-9, 1e-8}
-    scen.push_back(run_polar_snowplow("lya_only_pd0", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000, 0.0));
-    scen.push_back(run_polar_snowplow("lya_only_pd1e8", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000, 1.0e-8));
-    scen.push_back(run_polar_snowplow("jet_lya_pd1e8", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 1.0e-8));
+    scen.push_back(run_polar_snowplow("lya_only_pd0", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000, 0.0, L_cap_abs_face_20));
+    scen.push_back(run_polar_snowplow("lya_only_pd1e8", 60.0, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, true, false, 25000.0, 2000, 1.0e-8, L_cap_abs_face_20));
+    scen.push_back(run_polar_snowplow("jet_lya_pd1e8", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 1.0e-8, L_cap_abs_face_20));
 
-    // RK4 CFL-halving convergence check on dynamically evolving breakout (n_1au=2e11, fj=0.10, jet+lya)
-    const auto rk_c1 = run_polar_snowplow("rk_1000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 1000);
-    const auto rk_c2 = run_polar_snowplow("rk_2000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000);
-    const auto rk_c3 = run_polar_snowplow("rk_4000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 4000);
+    // Explicit leak_fac sweep (0.0 .. 1.0) and exact bisected breakout thresholds
+    std::vector<SnowplowResult> leak_sweep;
+    for (double lf : {0.0, 0.25, 0.4496, 0.50, 0.60, 0.65, 0.68, 0.70, 0.72, 0.7261, 0.75, 0.80, 0.8273, 0.8606, 0.90, 1.0}) {
+        leak_sweep.push_back(run_polar_snowplow("leak_sweep", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 1500, 4.0e-9, lf));
+    }
+    const double lcrit_jet_pd0 = bisect_leak_crit(true, 0.0, 1500);
+    const double lcrit_jet_pd4e9 = bisect_leak_crit(true, 4.0e-9, 1500);
+    const double lcrit_jet_pd1e8 = bisect_leak_crit(true, 1.0e-8, 1500);
+    const double lcrit_lya_pd0 = bisect_leak_crit(false, 0.0, 1500);
+    const double lcrit_lya_pd4e9 = bisect_leak_crit(false, 4.0e-9, 1500);
+    const double lcrit_lya_pd1e8 = bisect_leak_crit(false, 1.0e-8, 1500);
 
-    // Phase diagram grid: (n_1au, f_jet) at M*=60 Msun, Mdot0=1e-3 Msun/yr
+    // Outer boundary cap & opening-angle & envelope-truncation sensitivity (reviewer point 1!)
+    std::vector<SnowplowResult> bnd_sens;
+    for (double cap : {1000.0, 2000.0, 5000.0, 20000.0, -1.0}) {
+        const std::string tag = (cap > 0.0) ? ("cap_" + std::to_string(int(cap)) + "au") : "uncapped";
+        bnd_sens.push_back(run_polar_snowplow(tag, 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20, cap, 0, -1.0));
+    }
+    bnd_sens.push_back(run_polar_snowplow("open_step_rB", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20, -1.0, 1, -1.0));
+    bnd_sens.push_back(run_polar_snowplow("open_step_Rdisk", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20, -1.0, 2, -1.0));
+    bnd_sens.push_back(run_polar_snowplow("open_none", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20, -1.0, 3, -1.0));
+    bnd_sens.push_back(run_polar_snowplow("env_trunc_500au", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20, -1.0, 0, 500.0));
+    bnd_sens.push_back(run_polar_snowplow("env_trunc_2000au", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20, -1.0, 0, 2000.0));
+    // Exact round-1 capped reproduction check (old ansatz 0.827345, cap 2000 au)
+    const double leak_old_ansatz = std::pow(1.0 + 0.12 * nu1_20, -1.0 / 3.0);
+    bnd_sens.push_back(run_polar_snowplow("round1_repro_cap2000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, leak_old_ansatz, 2000.0, 0, -1.0));
+
+    // RK4 CFL-halving convergence check on uncapped dynamically evolving breakout
+    const auto rk_c1 = run_polar_snowplow("rk_1000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 1000, 4.0e-9, L_cap_abs_face_20);
+    const auto rk_c2 = run_polar_snowplow("rk_2000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 2000, 4.0e-9, L_cap_abs_face_20);
+    const auto rk_c3 = run_polar_snowplow("rk_4000", 60.0, 1.0e-3, 2.0e11, 0.10, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 4000, 4.0e-9, L_cap_abs_face_20);
+
+    // Phase diagram grid: (n_1au, f_jet) at M*=60 Msun, Mdot0=1e-3 Msun/yr (uncapped, L_cap_abs_face_20)
     std::vector<SnowplowResult> phase_grid;
     for (double n1 : {5.0e10, 1.0e11, 2.0e11, 5.0e11, 1.0e12, 3.0e12}) {
         for (double fj : {0.0, 0.02, 0.05, 0.10, 0.20}) {
             phase_grid.push_back(run_polar_snowplow(
                 "grid", 60.0, 1.0e-3, n1, fj, 300.0, 20.0, 1.0e-4,
-                (fj > 0.0), true, false, 25000.0, 1000));
+                (fj > 0.0), true, false, 25000.0, 1000, 4.0e-9, L_cap_abs_face_20));
         }
     }
 
-    // Mass sweep: M* = 20, 60, 120, 200 Msun across ion_only vs jet_plus_lya
+    // Mass sweep: M* = 20, 60, 120, 200 Msun across ion_only vs jet_plus_lya (uncapped, L_cap_abs_face_20)
     std::vector<SnowplowResult> mass_sweep;
     for (double Mm : {20.0, 60.0, 120.0, 200.0}) {
-        mass_sweep.push_back(run_polar_snowplow("ion_only", Mm, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, false, false, 25000.0, 1500));
-        mass_sweep.push_back(run_polar_snowplow("jet_plus_lya", Mm, 1.0e-3, 2.0e11, 0.08, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 1500));
+        mass_sweep.push_back(run_polar_snowplow("ion_only", Mm, 1.0e-3, 2.0e11, 0.0, 0.0, 20.0, 1.0e-4, false, false, false, 25000.0, 1500, 4.0e-9, L_cap_abs_face_20));
+        mass_sweep.push_back(run_polar_snowplow("jet_plus_lya", Mm, 1.0e-3, 2.0e11, 0.08, 300.0, 20.0, 1.0e-4, true, true, false, 25000.0, 1500, 4.0e-9, L_cap_abs_face_20));
     }
 
     // Legacy T4 integral comparison
@@ -1325,8 +1675,23 @@ void write_json(const std::string& path) {
     };
     dump_conv("slab_analytic_bench", slab_bench, true);
     dump_conv("slab_pde_convergence", slab_conv, true);
+    dump_conv("cone_mms_bench", cone_mms, true);
     dump_conv("cone_pde_convergence", cone_conv, true);
     dump_conv("cone_wall_bc_sweep", cone_wall, true);
+    dump_conv("cone_snowplow_cap_calib", cone_sp_cap, true);
+    dump_conv("cone_snowplow_filled_calib", cone_sp_filled, true);
+    f << "    \"pillbox_modal\": {\n";
+    f << "      \"L_cap_abs_face_20deg\": " << L_cap_abs_face_20 << ",\n";
+    f << "      \"L_cap_abs_unif_20deg\": " << L_cap_abs_unif_20 << ",\n";
+    f << "      \"L_cyl_abs_face_20deg\": " << L_cyl_abs_face_20 << ",\n";
+    f << "      \"L_cap_abs_face_30deg\": " << L_cap_abs_face_30 << ",\n";
+    f << "      \"L_cap_abs_face_45deg\": " << L_cap_abs_face_45 << ",\n";
+    f << "      \"k_cone_over_pi_20deg\": " << k_cone_over_pi_20 << ",\n";
+    f << "      \"k_cone_over_pi_30deg\": " << k_cone_over_pi_30 << ",\n";
+    f << "      \"k_cone_over_pi_45deg\": " << k_cone_over_pi_45 << ",\n";
+    f << "      \"atau0_snowplow_ref\": " << atau0_sp << ",\n";
+    f << "      \"pd_snowplow_ref\": " << pd_sp << "\n";
+    f << "    },\n";
 
     f << "    \"monte_carlo\": [\n";
     for (size_t i = 0; i < mc_rows.size(); ++i) {
@@ -1349,12 +1714,20 @@ void write_json(const std::string& path) {
             f << "      {\"label\": \"" << r.label << "\", \"M0\": " << r.M0_msun
               << ", \"Mdot0\": " << r.Mdot0_msun_yr << ", \"n_1au\": " << r.n_1au
               << ", \"p_jet_cgs\": " << r.p_jet_cgs
+              << ", \"leak_fac\": " << r.leak_fac
+              << ", \"R_cap_au\": " << r.R_cap_au
+              << ", \"R_env_au\": " << r.R_env_au
+              << ", \"open_mode\": " << r.open_mode
               << ", \"use_jet\": " << (r.use_jet ? "true" : "false")
               << ", \"use_lya\": " << (r.use_lya ? "true" : "false")
               << ", \"allow_bloat\": " << (r.allow_bloat ? "true" : "false")
               << ", \"breakout_rB\": " << (r.breakout_rB ? "true" : "false")
               << ", \"breakout_disk\": " << (r.breakout_disk ? "true" : "false")
-              << ", \"t_break_yr\": " << r.t_break_yr
+              << ", \"reached_2000au\": " << (r.reached_2000au ? "true" : "false")
+              << ", \"t_break_rB_yr\": " << r.t_break_rB_yr
+              << ", \"t_break_disk_yr\": " << r.t_break_disk_yr
+              << ", \"t_reach_2000au_yr\": " << r.t_reach_2000au_yr
+              << ", \"v_at_2000au_kms\": " << r.v_at_2000au_kms
               << ", \"R_end_au\": " << r.R_end_au
               << ", \"v_end_kms\": " << r.v_end_kms
               << ", \"M_star_end\": " << r.M_star_end_msun
@@ -1372,6 +1745,16 @@ void write_json(const std::string& path) {
     };
     f << "  \"T3\": {\n";
     dump_sp("scenarios", scen, true);
+    dump_sp("leak_fac_sweep", leak_sweep, true);
+    f << "    \"leak_fac_thresholds\": {\n";
+    f << "      \"jet_plus_lya_pd0\": " << lcrit_jet_pd0 << ",\n";
+    f << "      \"jet_plus_lya_pd4e9\": " << lcrit_jet_pd4e9 << ",\n";
+    f << "      \"jet_plus_lya_pd1e8\": " << lcrit_jet_pd1e8 << ",\n";
+    f << "      \"lya_only_pd0\": " << lcrit_lya_pd0 << ",\n";
+    f << "      \"lya_only_pd4e9\": " << lcrit_lya_pd4e9 << ",\n";
+    f << "      \"lya_only_pd1e8\": " << lcrit_lya_pd1e8 << "\n";
+    f << "    },\n";
+    dump_sp("boundary_and_opening_sensitivity", bnd_sens, true);
     dump_sp("rk4_convergence", {rk_c1, rk_c2, rk_c3}, true);
     dump_sp("phase_grid", phase_grid, true);
     dump_sp("mass_sweep", mass_sweep, false);

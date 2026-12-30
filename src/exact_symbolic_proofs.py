@@ -329,6 +329,38 @@ def prove_t2():
     lhs_int = sp.simplify(sp.integrate(-sp.diff(prof, tau_var), (tau_var, 0, tau0)))
     assert sp.simplify(lhs_int - (prof.subs(tau_var, 0) - prof.subs(tau_var, tau0))) == 0
 
+    # 2h. Exact thin-shell-cap cylindrical pillbox Sturm-Liouville separation:
+    # J(rho, z, sig) = J_0(lam * rho) * cos(k * z) * exp(-kappa * sig), kappa = sqrt(k^2 + lam^2)
+    rho, z_c, lam_r = sp.symbols("rho z_c lam_r", positive=True)
+    kappa_c = sp.sqrt(k**2 + lam_r**2)
+    mode_cyl = sp.besselj(0, lam_r * rho) * sp.cos(k * z_c) * sp.exp(-kappa_c * sig)
+    lap_cyl = (
+        sp.diff(rho * sp.diff(mode_cyl, rho), rho) / rho
+        + sp.diff(mode_cyl, z_c, 2)
+        + sp.diff(mode_cyl, sig, 2)
+    )
+    assert sp.simplify(lap_cyl) == 0
+    # Verify uniform-source radial projection integral d/drho [rho * J_1(lam*rho)] = lam * rho * J_0(lam*rho)
+    assert sp.simplify(sp.diff(rho * sp.besselj(1, lam_r * rho), rho) - lam_r * rho * sp.besselj(0, lam_r * rho)) == 0
+    # Verify Robin BC d/drho J_0(lam*rho) + beta * J_0(lam*rho) = 0 at rho = 1 <=> lam * J_1(lam) = beta * J_0(lam)
+    beta_r = sp.Symbol("beta_r", nonnegative=True)
+    bc_lhs = sp.simplify((sp.diff(sp.besselj(0, lam_r * rho), rho) + beta_r * sp.besselj(0, lam_r * rho)).subs(rho, 1))
+    assert sp.simplify(bc_lhs - (beta_r * sp.besselj(0, lam_r) - lam_r * sp.besselj(1, lam_r))) == 0
+
+    # 2i. Exact filled spherical-cone radial equation for j_nu(k*r) = sqrt(pi/(2*k*r)) * J_{nu+1/2}(k*r)
+    r_c = sp.Symbol("r_c", positive=True)
+    j_nu = sp.sqrt(sp.pi / (2 * k * r_c)) * sp.besselj(nu + sp.Rational(1, 2), k * r_c)
+    sph_res = sp.simplify(
+        sp.diff(r_c**2 * sp.diff(j_nu, r_c), r_c) / r_c**2 + (k**2 - nu * (nu + 1) / r_c**2) * j_nu
+    )
+    assert sph_res == 0
+
+    # 2j. Exact 3D cone MMS polar-axis regularity: lim_{th->0} (1/sin th) d/dth(sin th d/dth cos(a*th)) = -2*a^2
+    a_mms = sp.Symbol("a_mms", positive=True)
+    f_mms = sp.cos(a_mms * th)
+    L_mms = sp.diff(sp.sin(th) * sp.diff(f_mms, th), th) / sp.sin(th)
+    assert sp.simplify(sp.limit(L_mms, th, 0) + 2 * a_mms**2) == 0
+
     return {
         "status": "PROVED",
         "voigt_wing_moments": [str(m) for m in wing_moments],
@@ -341,6 +373,10 @@ def prove_t2():
         "wkb_destruction_integrand": "sqrt(2 * p_d) dx",
         "cone_small_angle_limit": "J_0(sqrt(nu*(nu+1)) * theta)",
         "sphere_vs_slab_eigenvalue_ratio": "k_sph / k_slab = 2 (at equal center-to-edge tau0)",
+        "pillbox_separation_verified": True,
+        "pillbox_robin_bc": "lam * J_1(lam) = beta_perp * J_0(lam)",
+        "spherical_cone_bessel_pde_verified": True,
+        "cone_mms_axis_limit": "-2 * a^2",
     }
 
 

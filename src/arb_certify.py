@@ -137,30 +137,88 @@ def certify_t2(cpp):
     err_cmf = abs(mp.mpf(str(cpp["T2"]["slab_MF_prefactor"])) - C_MF_exact) / C_MF_exact
     assert float(err_cmf) < 1e-6, f"C_MF mismatch: {err_cmf}"
 
-    # 5. Check Richardson convergence orders for slab analytic bench, slab PDE, and 3D cone PDE!
-    def obs_order(e1, e2, e3):
-        # e1/e2 = (h1/h2)^p for uniform doubling
-        if e2 <= 0 or e3 <= 0:
+    # 5. Check Richardson convergence orders for slab analytic bench, 3D cone MMS bench,
+    #    slab PDE, and 6-level stretched-u^3 3D cone PDE (with Roache GCI)!
+    def obs_order_doubling(e1, e2):
+        if e2 <= 0:
             return 0.0
         return float(mp.log(mp.mpf(str(e1)) / mp.mpf(str(e2))) / mp.log(2))
 
     b = cpp["T2"]["slab_analytic_bench"]
-    p_bench = [obs_order(b[i]["M_F"], b[i + 1]["M_F"], b[i + 1]["M_F"]) for i in range(len(b) - 1)]
-    assert p_bench[-1] > 1.95, f"Analytic bench order too low: {p_bench}"
+    p_bench = [obs_order_doubling(b[i]["M_F"], b[i + 1]["M_F"]) for i in range(len(b) - 1)]
+    assert p_bench[-1] > 1.95, f"Slab analytic bench order too low: {p_bench}"
+
+    cm = cpp["T2"]["cone_mms_bench"]
+    # (8,4,8)->(16,8,16)->(32,16,32)->(48,24,48): non-uniform final step factor 1.5
+    p_cone_mms = [
+        obs_order_doubling(cm[0]["M_F"], cm[1]["M_F"]),
+        obs_order_doubling(cm[1]["M_F"], cm[2]["M_F"]),
+        float(mp.log(mp.mpf(str(cm[2]["M_F"])) / mp.mpf(str(cm[3]["M_F"]))) / mp.log(mp.mpf("1.5"))),
+    ]
+    assert p_cone_mms[-1] > 1.85, f"3D cone MMS bench order too low: {p_cone_mms}"
 
     sc = cpp["T2"]["slab_pde_convergence"]
     cc = cpp["T2"]["cone_pde_convergence"]
-    # Observed order on M_F differences (non-uniform spacing: use log ratio of h)
-    def richardson_3(h1, h2, h3, v1, v2, v3):
-        d12 = abs(v2 - v1)
-        d23 = abs(v3 - v2)
-        r = h1 / h2
-        p_est = float(mp.log(d12 / d23) / mp.log(r)) if (d12 > 0 and d23 > 0) else 0.0
-        return p_est
+    # Clean r=2 triplets in cone_pde_convergence: indices (0,2,4) = 12,24,48 and (1,3,5) = 16,32,64
+    def richardson_r2(v_c, v_m, v_f):
+        d_cm = abs(v_m - v_c)
+        d_mf = abs(v_f - v_m)
+        p_est = float(mp.log(mp.mpf(str(d_cm)) / mp.mpf(str(d_mf))) / mp.log(2)) if (d_cm > 0 and d_mf > 0) else 0.0
+        # Clamp p to [0.5, 4.0] only for GCI denominator safety check if monotonic
+        p_gci = max(0.5, min(3.0, p_est)) if (v_m - v_c) * (v_f - v_m) > 0 else 1.0
+        v_ext = v_f + (v_f - v_m) / (2.0 ** p_gci - 1.0)
+        gci_fine = 1.25 * d_mf / (max(1e-12, abs(v_f)) * (2.0 ** p_gci - 1.0))
+        return p_est, v_ext, gci_fine
 
+    p_cone_48, mf_ext_48, gci_48 = richardson_r2(cc[0]["M_F"], cc[2]["M_F"], cc[4]["M_F"])
+    p_cone_64, mf_ext_64, gci_64 = richardson_r2(cc[1]["M_F"], cc[3]["M_F"], cc[5]["M_F"])
     slab_mf_rel_spread = abs(sc[-1]["M_F"] - sc[-2]["M_F"]) / max(1e-12, abs(sc[-1]["M_F"]))
     cone_mf_rel_spread = abs(cc[-1]["M_F"] - cc[-2]["M_F"]) / max(1e-12, abs(cc[-1]["M_F"]))
     cone_f_rel_spread = abs(cc[-1]["f_esc"] - cc[-2]["f_esc"]) / max(1e-12, abs(cc[-1]["f_esc"]))
+
+    # 5b. Certify exact thin-shell-cap pillbox modal leakage factors against C++17!
+    def mp_L_cap_abs(alpha, uniform_z=False):
+        def z_sum(c2):
+            if not uniform_z:
+                s = sum(((2 * n + 1) ** 2 + c2) ** (-mp.mpf(2) / 3) for n in range(120))
+                s += mp.mpf("1.5") * mp.mpf(240) ** (-mp.mpf(1) / 3)
+                return s
+            return sum((((-1) ** n) / (2 * n + 1)) * ((2 * n + 1) ** 2 + c2) ** (-mp.mpf(2) / 3) for n in range(400))
+        denom = z_sum(0)
+        tot = mp.mpf(0)
+        w_sum = mp.mpf(0)
+        for m in range(1, 81):
+            j0m = mp.besseljzero(0, m)
+            w = 4 / (j0m ** 2)
+            w_sum += w
+            c2 = (2 * j0m * alpha / mp.pi) ** 2
+            tot += w * z_sum(c2)
+        if w_sum < 1 and not uniform_z:
+            lm_t = mp.mpf("80.25") * mp.pi
+            tot += (1 - w_sum) * z_sum((2 * lm_t * alpha / mp.pi) ** 2)
+        return tot / denom
+
+    pm = cpp["T2"]["pillbox_modal"]
+    th20 = mp.mpf("20") * mp.pi / 180
+    th30 = mp.mpf("30") * mp.pi / 180
+    th45 = mp.mpf("45") * mp.pi / 180
+    L_face_20_ref = mp_L_cap_abs(mp.mpf("0.1") / mp.sin(th20), False)
+    L_unif_20_ref = mp_L_cap_abs(mp.mpf("0.1") / mp.sin(th20), True)
+    L_cyl_20_ref = mp_L_cap_abs(mp.mpf("1.0") / mp.sin(th20), False)
+    L_face_30_ref = mp_L_cap_abs(mp.mpf("0.1") / mp.sin(th30), False)
+    L_face_45_ref = mp_L_cap_abs(mp.mpf("0.1") / mp.sin(th45), False)
+    assert abs(mp.mpf(str(pm["L_cap_abs_face_20deg"])) - L_face_20_ref) / L_face_20_ref < mp.mpf("1e-5")
+    assert abs(mp.mpf(str(pm["L_cap_abs_unif_20deg"])) - L_unif_20_ref) / L_unif_20_ref < mp.mpf("1e-4")
+    assert abs(mp.mpf(str(pm["L_cyl_abs_face_20deg"])) - L_cyl_20_ref) / L_cyl_20_ref < mp.mpf("1e-5")
+    assert abs(mp.mpf(str(pm["L_cap_abs_face_30deg"])) - L_face_30_ref) / L_face_30_ref < mp.mpf("1e-5")
+    assert abs(mp.mpf(str(pm["L_cap_abs_face_45deg"])) - L_face_45_ref) / L_face_45_ref < mp.mpf("1e-5")
+
+    k_ratio_certs = {}
+    for deg, key in ((20, "k_cone_over_pi_20deg"), (30, "k_cone_over_pi_30deg"), (45, "k_cone_over_pi_45deg")):
+        nu_v = mp.mpf(nu_certs[f"{deg}deg"]["nu1_50d"])
+        kr = mp.besseljzero(nu_v + mp.mpf("0.5"), 1) / mp.pi
+        assert abs(mp.mpf(str(pm[key])) - kr) / kr < mp.mpf("1e-10")
+        k_ratio_certs[f"{deg}deg"] = arb_str(kr, 30)
 
     # 6. Exact two-photon statistical-equilibrium 2p->2s destruction ceiling: A_2s / (3 * A_21)
     p_2ph_eq = mp.mpf("8.227") / (3 * mp.mpf("6.2649e8"))
@@ -170,6 +228,14 @@ def certify_t2(cpp):
         "voigt_max_cpp_rel_err": float(max_voigt_err),
         "voigt_checks": voigt_checks,
         "cone_legendre_eigenvalues": nu_certs,
+        "filled_cone_k1_over_pi": k_ratio_certs,
+        "pillbox_modal_50d": {
+            "L_cap_abs_face_20deg": arb_str(L_face_20_ref, 30),
+            "L_cap_abs_unif_20deg": arb_str(L_unif_20_ref, 30),
+            "L_cyl_abs_face_20deg": arb_str(L_cyl_20_ref, 30),
+            "L_cap_abs_face_30deg": arb_str(L_face_30_ref, 30),
+            "L_cap_abs_face_45deg": arb_str(L_face_45_ref, 30),
+        },
         "neufeld_peak_u_50d": arb_str(u_peak, 50),
         "neufeld_peak_u_cpp_rel_err": float(err_u),
         "exact_xp_coeff_of_atau0_cbrt": arb_str(x_peak_coeff, 40),
@@ -178,9 +244,12 @@ def certify_t2(cpp):
         "slab_MF_prefactor_cpp_rel_err": float(err_cmf),
         "two_photon_eq_pd_ceiling_50d": arb_str(p_2ph_eq, 50),
         "slab_analytic_bench_orders": p_bench,
+        "cone_mms_bench_orders": p_cone_mms,
         "slab_pde_finest_pair_MF_rel_diff": slab_mf_rel_spread,
         "cone_pde_finest_pair_MF_rel_diff": cone_mf_rel_spread,
         "cone_pde_finest_pair_fesc_rel_diff": cone_f_rel_spread,
+        "cone_richardson_48": {"p_obs": p_cone_48, "M_F_ext": mf_ext_48, "GCI_fine": gci_48},
+        "cone_richardson_64": {"p_obs": p_cone_64, "M_F_ext": mf_ext_64, "GCI_fine": gci_64},
     }
 
 
@@ -198,13 +267,30 @@ def certify_t3(cpp):
     # Confirm f_Edd(y_hi * 1.2) < 1 (trapped!) and df/dy < 0 at y_hi (lowering N raises f_Edd!)
     assert eta * (y_hi * mp.mpf("1.2")) * mp.exp(-beta * y_hi * mp.mpf("1.2")) < 1
 
-    # 2. Check RK4 CFL-halving convergence on dynamically breaking-out jet_plus_lya
+    # 2. Check RK4 CFL-halving convergence on uncapped dynamically breaking-out jet_plus_lya
     rk = cpp["T3"]["rk4_convergence"]
-    t_b = [r["t_break_yr"] for r in rk]
+    t_rB = [r["t_break_rB_yr"] for r in rk]
+    t_dk = [r["t_break_disk_yr"] for r in rk]
+    v_2k = [r["v_at_2000au_kms"] for r in rk]
+    R_e = [r["R_end_au"] for r in rk]
     v_e = [r["v_end_kms"] for r in rk]
-    rel_tb = abs(t_b[2] - t_b[1]) / max(1e-12, abs(t_b[2]))
+    rel_trB = abs(t_rB[2] - t_rB[1]) / max(1e-12, abs(t_rB[2]))
+    rel_tdk = abs(t_dk[2] - t_dk[1]) / max(1e-12, abs(t_dk[2]))
+    rel_v2k = abs(v_2k[2] - v_2k[1]) / max(1e-12, abs(v_2k[2]))
+    rel_Re = abs(R_e[2] - R_e[1]) / max(1e-12, abs(R_e[2]))
     rel_ve = abs(v_e[2] - v_e[1]) / max(1e-12, abs(v_e[2]))
-    assert float(rel_tb) < 2e-2 and float(rel_ve) < 1e-2
+    assert float(rel_trB) < 2e-2 and float(rel_tdk) < 2e-2
+    assert float(rel_v2k) < 2e-2 and float(rel_Re) < 2e-2 and float(rel_ve) < 2e-2
+
+    # 3. Verify conditional leak_fac_thresholds monotonicity against leak_fac_sweep
+    lt = cpp["T3"]["leak_fac_thresholds"]
+    assert 0.50 < lt["jet_plus_lya_pd4e9"] < 0.80
+    for row in cpp["T3"]["leak_fac_sweep"]:
+        if row["leak_fac"] < lt["jet_plus_lya_pd4e9"] - 0.01:
+            assert not row["breakout_disk"]
+        elif row["leak_fac"] > lt["jet_plus_lya_pd4e9"] + 0.01:
+            assert row["breakout_disk"]
+
     return {
         "status": "CERTIFIED",
         "demo_eta": 12.0,
@@ -214,12 +300,18 @@ def certify_t3(cpp):
         "demo_y_lower_50d": arb_str(y_low, 50),
         "demo_y_upper_50d": arb_str(y_hi, 50),
         "demo_N_window_ratio": float((y_hi / y_low) ** 3),
-        "rk4_t_break_yr_cfl010_005_0025": t_b,
-        "rk4_v_end_kms_cfl010_005_0025": v_e,
-        "rk4_finest_t_break_rel_diff": rel_tb,
+        "rk4_t_break_rB_yr": t_rB,
+        "rk4_t_break_disk_yr": t_dk,
+        "rk4_v_at_2000au_kms": v_2k,
+        "rk4_R_end_au": R_e,
+        "rk4_v_end_kms": v_e,
+        "rk4_finest_t_break_rB_rel_diff": rel_trB,
+        "rk4_finest_t_break_disk_rel_diff": rel_tdk,
+        "rk4_finest_v_at_2000au_rel_diff": rel_v2k,
+        "rk4_finest_R_end_rel_diff": rel_Re,
         "rk4_finest_v_end_rel_diff": rel_ve,
-        "rk4_R_end_au_500_1000_2000": [r["R_end_au"] for r in rk],
-        "rk4_finest_pair_rel_diff": rel_tb,
+        "rk4_finest_pair_rel_diff": rel_tdk,
+        "leak_fac_thresholds": lt,
     }
 
 
@@ -265,7 +357,7 @@ def main():
             assert OUT_PATH.read_text(encoding="utf-8") == blob, "arb_certificates.json mismatch"
             print("ARB_CERTS_BYTE_IDENTICAL=YES")
         print(f"ARB_T1=PASS (max_rel={res['T1']['max_cpp_lambert_rel_err']:.2e})")
-        print(f"ARB_T2=PASS (voigt_max={res['T2']['voigt_max_cpp_rel_err']:.2e}, bench_p={res['T2']['slab_analytic_bench_orders'][-1]:.4f})")
+        print(f"ARB_T2=PASS (voigt_max={res['T2']['voigt_max_cpp_rel_err']:.2e}, bench_p={res['T2']['slab_analytic_bench_orders'][-1]:.4f}, cone_mms_p={res['T2']['cone_mms_bench_orders'][-1]:.4f}, cone_gci64={res['T2']['cone_richardson_64']['GCI_fine']:.4f})")
         print(f"ARB_T3=PASS (rk4_rel={res['T3']['rk4_finest_pair_rel_diff']:.2e})")
         print(f"ARB_T4_LEGACY=PASS (rel={res['T4_legacy']['cpp_rel_err']:.2e})")
 

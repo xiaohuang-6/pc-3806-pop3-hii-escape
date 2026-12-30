@@ -2,125 +2,167 @@
 
 **Problem:** *Escape mechanism of gravitationally trapped H II regions from dense Population III protostellar accretion disks* (`PC-003806`).
 
-**Scope:** Partial result. We establish exact analytical theorems, 80-dps `mpmath` / `python-flint` Arb certificates, a zero-warning ISO C++17 multi-method solver (transonic Flow, 2D/3D Fokker–Planck Ly$\alpha$ PDE with 5-level grid refinement, independent 3D resonant Ly$\alpha$ Monte Carlo, and adaptive-CFL RK4 coupled polar snowplow + accretion model), an exact audit of the legacy synthetic archive, and a dynamic primary-source literature audit. Self-consistent 3D non-ideal RMHD with sub-au jet launching, disk fragmentation, and time-dependent 3D multi-frequency ionizing + Ly$\alpha$ RHD over $10\text{--}100\,\mathrm{kyr}$ remain open.
+**Scope:** Partial result (Revision 2 addressing all three round-1 review points on `#13668`). We establish exact analytical theorems, 80-dps `mpmath` / `python-flint` Arb certificates, a zero-warning ISO C++17 multi-method solver (transonic Keto–Bondi–Parker flow, 2D slab & stretched-grid SPD `k`-line SSOR-PCG 3D polar-cone Fokker–Planck PDEs with exact 3D MMS verification and Roache GCI, exact cylindrical-pillbox & conical-Legendre modal wall-leakage calibrations, independent 3D resonant Ly$\alpha$ Monte Carlo, and uncapped adaptive-CFL RK4 coupled polar snowplow + opening-angle/boundary sensitivity), an exact audit of the legacy synthetic archive, and a dynamic primary-source literature audit. Self-consistent 3D non-ideal RMHD with sub-au jet launching, disk fragmentation, core-resolved 3D Ly$\alpha$ RT neutral-wall albedo, and time-dependent multi-frequency ionizing + Ly$\alpha$ RHD over $10\text{--}100\,\mathrm{kyr}$ remain open.
 
 ---
 
 ## Theorem 1 — Transonic Keto–Bondi–Parker Flow and Resolved Inner Injection
 
-Consider steady isothermal spherical flow of ionized primordial gas ($T_i = 2\times 10^4\,\mathrm{K}$, $X = 0.76$, $Y = 0.24$, singly ionized He mean molecular weight $\mu_i = (2X + 0.50Y)^{-1} \approx 0.610$, sound speed $c_i = \sqrt{k_B T_i/(\mu_i m_p)} = 16.4543\,\mathrm{km\,s}^{-1}$, Hui & Gnedin 1997 Case B $\alpha_B = 1.42768\times 10^{-13}\,\mathrm{cm}^3\,\mathrm{s}^{-1}$) around a protostar of mass $M_*$. Define the Bondi–Parker sonic radius $r_B = GM_*/(2c_i^2)$ (note that the escape-speed radius $r_{\rm esc} = 2GM_*/c_i^2 = 4 r_B$; at $M_* = 60\,M_\odot$, $r_B = 98.299\,\mathrm{au}$ and $r_{\rm esc} = 393.195\,\mathrm{au}$), dimensionless radius $\xi = r/r_B$, and squared Mach number $w = (v/c_i)^2$.
+Consider steady isothermal spherical flow of ionized primordial gas ($T_i = 2\times 10^4\,\mathrm{K}$, $X = 0.76$, $Y = 0.24$, singly ionized He mean molecular weight $\mu_i = (2X + 0.50Y)^{-1} \approx 0.610$, sound speed $c_i = \sqrt{k_B T_i/(\mu_i m_p)} = 16.4543\,\mathrm{km\,s}^{-1}$, Hui & Gnedin 1997 Case B $\alpha_B = 1.42768\times 10^{-13}\,\mathrm{cm}^3\,\mathrm{s}^{-1}$) around a protostar of mass $M_*$. Define the Bondi–Parker sonic radius $r_B = GM_*/(2c_i^2)$ (note the factor-of-4 literature gap relative to escape-speed radius $r_{\rm esc} = 2GM_*/c_i^2 = 4 r_B$; at $M_* = 60\,M_\odot$, $r_B = 98.299\,\mathrm{au}$ and $r_{\rm esc} = 393.195\,\mathrm{au}$), dimensionless radius $\xi = r/r_B$, and squared Mach number $w = (v/c_i)^2$.
 
 **Proposition 1a (Exact Lambert-$W$ branches & sonic Taylor expansion).**
 Verified by `src/exact_symbolic_proofs.py` (`SymPy 1.14.0`):
 
 $$w - \ln w = 4\ln\xi + \frac{4}{\xi} - 3 \equiv \mathcal{F}(\xi), \qquad (-w)e^{-w} = -e^{-\mathcal{F}(\xi)}.$$
 
-Because $\mathcal{F}'(\xi) = 4(\xi - 1)/\xi^2$ and $\mathcal{F}''(1) = 4 > 0$, $\mathcal{F}$ has a unique global minimum $\mathcal{F}(1) = 1$ matching the unique minimum of $g(w) = w - \ln w$ at $w = 1$, where the sonic density satisfies $\ln(\rho_B/\rho_\infty) = 3/2$. The two real branches are $w_0(\xi) = -W_0(-e^{-\mathcal{F}(\xi)})$ (subsonic) and $w_{-1}(\xi) = -W_{-1}(-e^{-\mathcal{F}(\xi)})$ (supersonic): outflow selects $(w_0 \text{ for }\xi<1,\; w_{-1}\text{ for }\xi>1)$ and Bondi inflow selects the reverse. Expanding $\xi = 1 + \delta$ through $\mathcal{O}(\delta^5)$ yields:
+Because $\mathcal{F}'(\xi) = 4(\xi - 1)/\xi^2$ and $\mathcal{F}''(1) = 4 > 0$, $\mathcal{F}$ has a unique global minimum $\mathcal{F}(1) = 1$ matching the unique minimum of $g(w) = w - \ln w$ at $w = 1$, where $\ln(\rho_B/\rho_\infty) = 3/2$. The two real branches are $w_0(\xi) = -W_0(-e^{-\mathcal{F}(\xi)})$ (subsonic) and $w_{-1}(\xi) = -W_{-1}(-e^{-\mathcal{F}(\xi)})$ (supersonic): outflow selects $(w_0 \text{ for }\xi<1,\; w_{-1}\text{ for }\xi>1)$ and Bondi inflow selects the reverse. Expanding $\xi = 1 + \delta$ through $\mathcal{O}(\delta^5)$ yields:
 - Outflow wind: $w = 1 + 2\delta - \frac{1}{2}\delta^3 + \frac{3}{5}\delta^4 + \mathcal{O}(\delta^5)$ (exact vanishing quadratic term $c_2 = 0$).
 - Bondi inflow: $w = 1 - 2\delta + \frac{8}{3}\delta^2 - \frac{55}{18}\delta^3 + \frac{443}{135}\delta^4 + \mathcal{O}(\delta^5)$.
 
-Cross-checking the ISO C++17 Newton solver against 80-dps `mpmath.lambertw` over $\xi \in [0.1, 10]$ yields maximum relative error **`2.83e-15`** (Arb equation residual $< 10^{-65}$).
+Cross-checking the ISO C++17 Newton solver against 80-dps `mpmath.lambertw` over $\xi \in [0.1, 10]$ yields maximum relative error **`2.83e-15`** (Arb residual $< 10^{-65}$).
 
 **Proposition 1b (Inner-injection recombination divergence & hydrostatic disk scale height).**
 For power-law density $n_H(r) = n_0 (r/r_0)^{-p}$, the spherical recombination integral is $4\pi n_0^2 r_0^{2p}(R^{3-2p}-r_{\rm inj}^{3-2p})/(3-2p)$, whose exact limit as $p \to 3/2$ (Bondi free-fall) is logarithmic:
 
 $$Q_{\rm rec}(r_{\rm inj}, R) = \frac{\alpha_B (1 + y_{\rm He}) X^2 \dot{M}^2}{8\pi m_p^2 G M_*} \ln\!\left(\frac{R}{r_{\rm inj}}\right), \qquad R_S = r_{\rm inj}\exp\!\left(\frac{Q_*}{Q_{\rm ff}}\right).$$
 
-(For $p=2$, divergence strengthens to $r_{\rm inj}^{-1}$.) At $M_* = 60\,M_\odot$, $\dot{M} = 10^{-3}\,M_\odot\,\mathrm{yr}^{-1}$, and Schaerer (2002) ZAMS $Q_* = 4.9961\times 10^{49}\,\mathrm{s}^{-1}$, the Strömgren radius is $R_S = 1.0824\,r_{\rm inj}$, so $R_S/r_B$ scales linearly from `1.10e-4` ($r_{\rm inj}=0.01\,\mathrm{au}$) to `0.1101` ($r_{\rm inj}=10\,\mathrm{au}$) — trapped at all four injection radii, while $Q_{\rm rec}(r_{\rm inj}, r_B)$ drops from `5.80e51` to `1.44e51 s^-1`. Along a vertical Gaussian hydrostatic disk $n(z) = n_0 e^{-z^2/(2H^2)}$, SymPy proves:
+(For $p=2$, divergence strengthens to $r_{\rm inj}^{-1}$.) At $M_* = 60\,M_\odot$, $\dot{M} = 10^{-3}\,M_\odot\,\mathrm{yr}^{-1}$, and Schaerer (2002) ZAMS $Q_* = 4.9961\times 10^{49}\,\mathrm{s}^{-1}$, $R_S = 1.0824\,r_{\rm inj}$ ($R_S/r_B$ spans `1.10e-4` at `0.01 au` to `0.1101` at `10 au` — trapped for all four injection radii, while $Q_{\rm rec}(r_{\rm inj}, r_B)$ spans `5.80e51` to `1.44e51 s^-1`). Along a vertical Gaussian hydrostatic disk $n(z) = n_0 e^{-z^2/(2H^2)}$, SymPy proves:
 
 $$\int_{z_0}^\infty z^2 e^{-z^2/H^2}\,dz = \frac{H^3}{4}\left[\sqrt{\pi}\,\operatorname{erfc}\!\left(\frac{z_0}{H}\right) + \frac{2z_0}{H}e^{-z_0^2/H^2}\right], \qquad \int_{z_0}^\infty e^{-z^2/(2H^2)}\,dz = H\sqrt{\frac{\pi}{2}}\operatorname{erfc}\!\left(\frac{z_0}{\sqrt{2}H}\right).$$
 
-Injecting at $z_0 = 0.2H$ (inside the disk scale height, as in Jaura et al. 2022 `RTP`) imposes **`21.6059x`** larger polar $z^2$-weighted recombination load (and **`18.4940x`** larger column density) than injecting at $z_0 = 2.0H$ (outside the disk, analogous to sink-edge injection `RTPr`).
+Injecting at $z_0 = 0.2H$ (analogous to Jaura et al. 2022 `RTP`) imposes **`21.6059x`** larger polar $z^2$-weighted recombination load (and **`18.4940x`** larger column density) than injecting at $z_0 = 2.0H$ (analogous to `RTPr`).
 
 ---
 
-## Theorem 2 — Resonant Ly$\alpha$ Radiative Transfer, Conical Leakage, PDE Convergence, and 3D Monte Carlo
+## Theorem 2 — Resonant Ly$\alpha$ Transfer, Modal Wall-Leakage Derivation, Verified 3D Cone PDE (GCI), and 3D Monte Carlo
 
 **Proposition 2a (Voigt profile & Harrington–Neufeld exact slab theory).**
-For $H(a, x) = (a/\pi)\int_{-\infty}^\infty e^{-y^2}/[(x-y)^2 + a^2]\,dy = \operatorname{Re}[w(x+ia)]$, SymPy certifies the wing moment sequence $[1, 0, 3/2, 0, 15/4, 0, 105/8]$. Our ISO C++17 solver implements the residue-corrected trapezoidal rule (Matta & Reichel 1971 / Hunter 1971) with asymptotic wing continuation for $|x| \ge 14$, matching 80-dps `mpmath` Faddeeva evaluations across $x \in [0, 30]$ ($a = 4.71696\times 10^{-4}$ at $T = 10^4\,\mathrm{K}$) to maximum relative error **`5.63e-13`**.
+For $H(a, x) = (a/\pi)\int_{-\infty}^\infty e^{-y^2}/[(x-y)^2 + a^2]\,dy = \operatorname{Re}[w(x+ia)]$, SymPy certifies the wing moment sequence $[1, 0, 3/2, 0, 15/4, 0, 105/8]$. Our ISO C++17 residue-corrected trapezoidal Faddeeva rule (Matta & Reichel 1971) matches 80-dps `mpmath` across $x \in [0, 30]$ ($a = 4.71696\times 10^{-4}$ at $T = 10^4\,\mathrm{K}$) to **`5.63e-13`**.
 
-With normalized wing profile $\phi(x) = a/(\pi x^2)$ and $\sigma(x) = \sqrt{2/27}\,\pi x^3/a$, SymPy verifies the exact reduction of $\frac{1}{3}\partial_\tau(\phi^{-1}\partial_\tau J) + \frac{1}{2}\partial_x(\phi\,\partial_x J) = -\delta(\tau)\delta(x)/(4\pi)$ to:
+With $\phi(x) = a/(\pi x^2)$ and $\sigma(x) = \sqrt{2/27}\,\pi x^3/a$, SymPy verifies the exact reduction of $\frac{1}{3}\partial_\tau(\phi^{-1}\partial_\tau J) + \frac{1}{2}\partial_x(\phi\,\partial_x J) = -\delta(\tau)\delta(x)/(4\pi)$ to $J_{\tau\tau} + J_{\sigma\sigma} = -\frac{\sqrt{6}}{4\pi}\delta(\tau)\delta(\sigma)$, Leibniz photon conservation ($1/2$ per face), WKB destruction integrand $\sqrt{2p_d}\,dx$, peak equation $u\tanh u = 2/3$ ($u = 0.91900173338143$, $x_p/(a\tau_0)^{1/3} = 0.8811932363$), and exact both-sides slab force-multiplier prefactor $C_{M_F} = \frac{4\cdot 2^{2/3}}{3\pi^{5/3}}\Gamma(1/3)(1-2^{-4/3})\zeta(4/3) = 1.82745118594663$.
 
-$$J_{\tau\tau} + J_{\sigma\sigma} = -\frac{\sqrt{6}}{4\pi}\,\delta(\tau)\delta(\sigma),$$
+**Proposition 2b (Conical Sturm–Liouville eigenvalues & derived wall-leakage factors).**
+Round-1 used an uncalibrated heuristic `(1 + 0.12*nu1)^(-1/3) = 0.827315` at $\theta_c = 20^\circ$ without derivation. **We retire that ansatz** and derive exact modal leakage factors in both canonical geometries (all SymPy-certified in `src/exact_symbolic_proofs.py` and 80-dps `mpmath`-verified against C++17 `std::cyl_bessel_j` in `data/arb_certificates.json`):
 
-exact photon conservation $1/2$ per face via the Leibniz series, exact WKB destruction integrand $\sqrt{2p_d}\,dx$, exact peak frequency equation $u\tanh u = 2/3$ ($u = \frac{\pi^2}{3\sqrt{6}}\frac{x_p^3}{a\tau_0}$, 50-digit root $u = 0.91900173338143$, giving $x_p/(a\tau_0)^{1/3} = 0.8811932363$), and exact both-sides slab force-multiplier prefactor:
+1. **Filled spherical cone** ($0 \le r \le R$, $0 \le \theta < \theta_c$, absorbing disk wall $J(\theta_c) = 0$): separation gives $P_{\nu_m}(\cos\theta) j_{\nu_m}(k_{mn} r) e^{-k_{mn}|\sigma|}$ with $P_{\nu_m}(\cos\theta_c) = 0$ and $j_{\nu_m}(k_{mn} R) = 0$ (SymPy verifies the spherical-Bessel radial PDE identically). Fundamental eigenvalues and sphere-relative wavenumbers $k_1(\text{cone})/\pi = j_{\nu_1+1/2,1}/\pi$:
 
-$$C_{M_F} = \frac{4\cdot 2^{2/3}}{3\pi^{5/3}}\,\Gamma\!\left(\frac{1}{3}\right)\left(1 - 2^{-4/3}\right)\zeta\!\left(\frac{4}{3}\right) = 1.82745118594663.$$
+| Half-angle $\theta_c$ | $\nu_1$ (50-dps) | $k_1(\text{cone})/\pi$ | Thin-cap $\mathcal{L}_{\rm cap,face}$ ($\Delta r/R=0.1$, abs. wall) |
+|---:|---:|---:|---:|
+| $20^\circ$ | `6.38323468328431` | `3.48635` | `0.86155` |
+| $30^\circ$ | `4.08368706702811` | `2.63608` | `0.90283` |
+| $45^\circ$ | `2.54789919266718` | `2.04952` | `0.93030` |
 
-**Proposition 2b (Biconical polar-cavity Sturm–Liouville eigenvalues).**
-Inside an axisymmetric polar cone $0 \le \theta < \theta_c$ bounded by an absorbing dense disk wall ($J(\theta_c) = 0$), polar separation yields the conical Legendre equation with fundamental eigenvalue $P_{\nu_1}(\cos\theta_c) = {}_2F_1(-\nu_1, \nu_1+1; 1; \sin^2(\theta_c/2)) = 0$ (small-angle Bessel limit $J_0(\sqrt{\nu(\nu+1)}\theta)$, verified by SymPy). To 50 digits (C++17 agrees to $< 10^{-12}$):
+   Because a point source at $r_s \ll R$ couples as $j_{\nu_1}(k r_s) \propto (r_s/R)^{\nu_1}$, the exact 4-mode conical-Legendre / spherical-Bessel Green's function (`modal_64184555.out`, $\theta_c = 20^\circ$, $\nu_m = [6.383, 15.311, 24.289, 33.279]$, angular weights summing to `0.9061`) yields severe suppression for a **filled cone with a black absorbing wall**: `L_cone(r_s/R = 0.05) = 0.000103`, **`0.16 -> 0.03031`**, `0.50 -> 0.08803`, `0.80 -> 0.19750`.
 
-| Half-opening angle $\theta_c$ | $\nu_1$ (50-dps truncated) | Radial Helmholtz damping $\sqrt{\nu_1(\nu_1+1)}$ |
+2. **Thin polar shell cap (cylindrical pillbox)** of thickness $\Delta r$ and transverse radius $R_\perp = R\sin\theta_c$ ($\alpha = \Delta r / (R\sin\theta_c) = 0.29238$ at $\Delta r/R = 0.1, \theta_c = 20^\circ$), Neumann inner face ($\partial_z J = 0$), Dirichlet outer face ($J = 0$), and side-wall Robin BC $\partial_{\rho/R_\perp} J + \beta_\perp J = 0$ (SymPy verifies separation $\kappa = \sqrt{k^2+\lambda^2}$, $\lambda J_1(\lambda) = \beta_\perp J_0(\lambda)$, and uniform projection):
+
+$$\mathcal{L}_{\rm cap,abs}(\alpha) = \frac{\sum_{m=1}^\infty \frac{4}{j_{0,m}^2} \sum_{n=0}^\infty \left[(2n+1)^2 + \left(\frac{2 j_{0,m}\alpha}{\pi}\right)^2\right]^{-2/3}}{\sum_{n=0}^\infty (2n+1)^{-4/3}}.$$
+
+   At $\theta_c = 20^\circ$ (zero destruction wing-PDE limit):
+   - Reflecting neutral-HI wall ($\beta_\perp = 0$): **`1.00000`**.
+   - Absorbing wall ($\beta_\perp \to \infty$), thin cap $\Delta r/R = 0.1$, inner-face source: **`0.86155`**.
+   - Absorbing wall, thin cap $\Delta r/R = 0.1$, uniform-in-$z$ source: **`0.72608`**.
+   - Absorbing wall, thick cylinder $\Delta r/R = 1.0$, inner-face source: **`0.44974`**.
+
+3. **Direct 3D cone PDE calibration at the snowplow's optical depth** ($N_{\rm HI} = 8.195\times 10^{24}\,\mathrm{cm}^{-2}$, $a\tau_0 = 2.280\times 10^8$, $p_d = 4\times 10^{-9}$, `(24,16,24)` stretched-$u^3$ grid, `rel_res < 1e-12`):
+
+| Wall $\beta_{\rm wall}$ ($\approx \beta_\perp/\theta_c$) | Thin cap ($r_{\rm in}=0.90$, $\Delta r/R=0.1$) $M_F$ / ratio | Filled cone ($r_{\rm in}=0.10$, $r_s=0.16$) $M_F$ / ratio |
 |---:|---:|---:|
-| $20^\circ$ | `6.38323468328431` | `6.86505` |
-| $30^\circ$ | `4.08368706702811` | `4.55634` |
-| $45^\circ$ | `2.54789919266718` | `3.00661` |
+| `0` (reflecting HI wall) | `829.74` / **`1.0000`** | `999.81` / **`1.0000`** |
+| `0.03` (pure wing-loss HI wall) | `829.35` / **`0.9995`** | `871.10` / **`0.8713`** |
+| `1.0` | `817.50` / **`0.9852`** | `165.77` / **`0.1658`** |
+| `10.0` | `750.97` / **`0.9051`** | `29.06` / **`0.0291`** |
+| `100.0` | `653.34` / **`0.7874`** | `14.92` / **`0.0149`** |
+| $\infty$ (Dirichlet black wall) | `623.07` / **`0.7509`** | `13.37` / **`0.0134`** |
 
-Wall leakage replaces global $1/R$ escape by $\sqrt{\nu_1(\nu_1+1)}/r$, explaining why absorbing disk walls sharply attenuate trapped Ly$\alpha$ pressure at $r \gg r_{\rm src}$.
+   Notice two crucial physical findings: (i) the wing-PDE leakage ratio is nearly scale-invariant from $a\tau_0 = 10^3$ (`0.1969/15.361 = 0.0128`) to $a\tau_0 = 2.28\times 10^8$ (`0.0134`); (ii) the thin-cap absorbing-wall 3D PDE ratio (`0.7509`, with finite source width $w_r = 0.08\Delta r$ and spherical $r^2$) sits cleanly between the modal inner-face (`0.86155`) and uniform-in-$z$ (`0.72608`) limits. **Important caveat:** `beta_dim(wing) = sqrt(3 p_d) phi(sigma_p) tau_perp = 0.0094` ($\beta_{\rm wall} \approx 0.027$) accounts only for *wing* destruction at $x_p \approx 538$, omitting Doppler-core scatterings; establishing the true core-resolved neutral-HI wall albedo at $\tau_0 = 4.83\times 10^{11}$ requires full 2D/3D resonant Ly$\alpha$ RT coupled to hydro.
 
-**Numerical verification 2c (2D slab & 5-level 3D polar-cone Fokker–Planck PDEs).**
-All PDE solves enforce discrete Gauss-divergence flux conservation (`f_esc + f_wing + f_dest == 1` to $< 10^{-5}$ in slab and $< 10^{-4}$ in 3D cone) using 2nd-order cell-centered finite volumes and exact Neumann–Dirichlet SOR:
-- **2D analytic benchmark (`N = 16, 32, 64, 128`):** observed convergence orders **`[1.9979, 1.9995, 1.9999]`** (exact second order).
-- **2D physical slab PDE ($a\tau_0 = 10^3$, $p_d = 10^{-6}$):** `M_F = 11.4359, 13.9592, 15.8429, 15.7010` (`0.90%` finest-pair difference), `f_esc = 0.99966`, `x_bar = 9.5417` (`0.0005%` difference).
-- **5-level 3D polar-cone PDE ($\theta_c = 20^\circ$, $\beta_{\rm wall} = 100$):**
+**Numerical verification 2c (2D slab PDE, round-1 diagnosis, and stretched-$u^3$ SPD PCG 3D polar-cone PDE with Roache GCI).**
+- **2D analytic benchmark (`N = 16, 32, 64, 128`):** observed convergence orders **`[1.9979, 1.9995, 1.9999]`** (`N=128` stopped at `250001` iters with `res = 4.49e-11`, still matching exact $O(h^2)$ to 4 digits).
+- **2D physical slab PDE ($a\tau_0 = 10^3$, $p_d = 10^{-6}$):** `M_F = 11.4359, 13.9592, 15.8429, 15.7010` (`0.90%` finest pair; `N=96` stopped at `250001` iters with `res = 6.31e-11`), `f_esc = 0.99966`, `x_bar = 9.5417`.
+- **Diagnosis of round-1 uniform-grid 3D cone drift:** On round-1's uniform $\sigma\in[0,5]$ grid (`diag_64184431.out`), `M_F` rose monotonically `0.1370 -> 0.1654 -> 0.1937 -> 0.2135 -> 0.2334 -> 0.2484` (hitting `25001` iters at `(64,34,64)`), because (a) the first cell midpoint $s_0 = 2.5/N_\sigma$ stayed above `s_core = 0.04` until $N_\sigma > 62$, under-integrating the $s^{-2/3}$ kernel at $\mathcal{O}(h^{1/3})$ alongside the kinked `max(s, 0.04)` and unresolved `w_s = 0.12`, (b) `dJ/dr` used 1st-order boundary differencing at `r_in`, and (c) fixed-`omega = 1.82` point-SOR stalled at `beta_wall = 0`.
+- **Upgraded 3D cone PDE numerics:** (1) smooth $C^\infty$ frequency mapping $s = S_{\max} u^3$ ($u$ uniform), cancelling $\phi(s)\,ds \propto s^{-2/3}\,ds = 3\,du$ exactly and placing multiple cells inside $s < 0.04$; (2) smooth $C^\infty$ regularization $s_{\rm eff} = \sqrt{s^2 + 0.04^2}$; (3) flux-consistent radial gradient (exact discrete integration by parts); and (4) **exact SPD $k$-line SSOR Preconditioned Conjugate Gradient (PCG)** converging every single run to `rel_res < 1e-12` (zero iteration-cap hits, Gauss-divergence flux conservation `< 1e-8`).
+- **Exact 3D polar-cone MMS analytic benchmark** ($J_{\rm ex} = \cos(\frac{\pi(r-r_{\rm in})}{2(r_{\rm out}-r_{\rm in})})\cos(\frac{\pi\theta}{2\theta_c})\cos(\frac{\pi s}{2S_{\max}})$ on stretched $s = S_{\max} u^3$, SymPy axis limit $-2a^2$): `L_inf = [0.06074, 0.01985, 0.005735, 0.002657]` on `(8,4,8), (16,8,16), (32,16,32), (48,24,48)` (`15, 29, 55, 82` PCG iters, `rel_res < 1e-12`), observed orders **`[1.6137, 1.7913, 1.8973]`** cleanly approaching second order.
+- **6-level stretched-$u^3$ 3D polar-cone PDE refinement** ($\theta_c = 20^\circ$, $\beta_{\rm wall} = 100$, $a\tau_0 = 10^3$, $p_d = 10^{-6}$):
 
-| Grid $(N_r, N_\theta, N_\sigma)$ | $M_F$ | $f_{\rm polar, esc}$ | $\bar{x}_{\rm esc}$ | SOR iters |
-|---:|---:|---:|---:|---:|
-| `(10, 6, 12)` | `0.136956` | `8.7e-5` | `6.803` | `147` |
-| `(16, 10, 20)` | `0.165416` | `6.5e-5` | `6.376` | `152` |
-| `(24, 14, 28)` | `0.193730` | `5.9e-5` | `6.325` | `158` |
-| `(32, 18, 36)` | `0.213458` | `5.7e-5` | `6.326` | `161` |
-| `(44, 24, 48)` | `0.233376` | `5.5e-5` | `6.328` | `220` |
+| Grid $(N_r, N_\theta, N_\sigma)$ | $M_F$ | $f_{\rm polar, esc}$ | $\bar{x}_{\rm esc}$ | PCG iters | `rel_res` |
+|---:|---:|---:|---:|---:|---:|
+| `(12, 6, 12)` | `0.230006` | `7.585e-5` | `6.3075` | `27` | `5.47e-13` |
+| `(16, 8, 16)` | `0.225431` | `6.591e-5` | `6.3149` | `35` | `9.56e-13` |
+| `(24, 12, 24)` | `0.221505` | `5.912e-5` | `6.3227` | `53` | `6.23e-13` |
+| `(32, 16, 32)` | `0.219794` | `5.680e-5` | `6.3259` | `70` | `8.04e-13` |
+| `(48, 24, 48)` | `0.218359` | `5.516e-5` | `6.3283` | `105` | `7.25e-13` |
+| `(64, 32, 64)` | `0.217789` | `5.458e-5` | `6.3292` | `139` | `9.65e-13` |
 
-Note the contrast with `#8386` (whose $f_{\rm Edd}$ drifted downward `0.788 -> 0.559`): here $\bar{x}_{\rm esc}$ converges to `0.03%` and $M_F$ rises monotonically with concave step increments (`+0.0285, +0.0283, +0.0197, +0.0199`). Wall Robin BC sweep at `(24, 14, 28)` ($\beta_{\rm wall} = 0, 1, 10, 100$): `M_F = 14.9130 -> 2.3497 -> 0.3841 -> 0.1937` (**`77.0x`** suppression from reflecting to absorbing walls).
+- **Formal Richardson extrapolation & Roache GCI (two clean `r = 2` triplets):**
+  - `(12, 24, 48)`: $p_{\rm obs} = 1.434$, $M_F^\infty = 0.21651$, **`GCI_fine = 1.06%`**.
+  - `(16, 32, 64)`: $p_{\rm obs} = 1.491$, $M_F^\infty = 0.21668$, **`GCI_fine = 0.635%`** (finest pair `48->64` differs by `0.262%`; the two extrapolated limits agree to **`0.08%`**!).
+- **Wall BC sweep at `(32, 16, 32)`** (all `rel_res < 1e-12`, including `beta_wall = 0` in `427` PCG iters): `M_F = 15.3610` ($\beta=0$) $\to$ `2.4984` (`1`) $\to$ `0.4298` (`10`) $\to$ `0.2198` (`100`, **`69.9x`**) $\to$ `0.1969` ($\infty$, **`78.0x`**).
 
 **Independent verification 2d (3D resonant Ly$\alpha$ Monte Carlo, $\tau_0 = 100$, $a = 0.01$).**
 - Cone $\theta_c = 20^\circ$, reflecting wall: `N_scatt = 216.7`, `<|x|> = 1.942`, `M_F = 12.72`, `f_polar = 1.000`, `f_wall = 0.000`.
-- Cone $\theta_c = 20^\circ$, absorbing wall: `N_scatt = 4.4`, `M_F = 1.37`, `f_polar = 0.000`, `f_wall = 1.000` (independently confirming order-of-magnitude wall-leakage suppression).
-- Slab brute-force vs core-skip (`x_cw = 1.0`): `N_scatt = 445.5` vs `20.6` (`21.6x` speedup), `<|x|> = 2.191` vs `2.820`, `M_F = 10.50` vs `2.41` (we explicitly note that core-skipping omits random-walk core momentum flips and shifts `<|x|>` upward at moderate $a\tau_0 = 1$, where $x_{\rm cw}$ lies close to the wing).
+- Cone $\theta_c = 20^\circ$, absorbing wall: `N_scatt = 4.4`, `M_F = 1.37`, `f_polar = 0.000`, `f_wall = 1.000` (independently confirming order-of-magnitude absorbing-wall suppression in a filled cone).
+- Slab brute-force vs core-skip (`x_cw = 1.0`): `N_scatt = 445.5` vs `20.6` (`21.6x` speedup), `<|x|> = 2.191` vs `2.820`, `M_F = 10.50` vs `2.41` (core-skipping omits random-walk core flips at moderate $a\tau_0 = 1$).
 
 ---
 
-## Theorem 3 — Non-Monotonic Destruction Window, Snowplow Scaling, and Synergistic Breakout
+## Theorem 3 — Non-Monotonic Destruction Window, Snowplow Scaling, Conditional Breakout, and Boundary Sensitivity
 
 **Proposition 3a (Exact analytic laws).**
 Verified by SymPy:
 - Matzner & McKee (1999) angular outflow normalization: $\int_0^1 (1-\mu^2+\theta_0^2)^{-1}\,d\mu = \operatorname{atanh}(1/\sqrt{1+\theta_0^2})/\sqrt{1+\theta_0^2}$.
-- **Non-monotonic destruction peak & Lambert-$W$ breakout window:** For $f_{\rm Edd}(y) = \eta y e^{-\beta y}$ ($y = N_{\rm HI}^{1/3}$), there is a unique global maximum at $y_* = 1/\beta$ with $f_{\max} = \eta/(\beta e)$ and $f''(y_*) = -\eta\beta/e < 0$. Whenever $\eta/(\beta e) \ge 1$, the super-Eddington window is $[y_{\rm lower}, y_{\rm upper}] = [-W_0(-\beta/\eta)/\beta,\; -W_{-1}(-\beta/\eta)/\beta]$ (for benchmark $\eta=12,\beta=2$: $f_{\max} = 2.2073$, $y_{\rm lower} = 0.10224$, $y_{\rm upper} = 1.41657$, column span $2659.78\times$). On the destruction-dominated flank ($y > 1/\beta$), lowering $N_{\rm HI}$ via a jet **increases** $f_{\rm Edd}$ and triggers runaway polar evacuation once $y$ crosses $y_{\rm upper}$.
-- Snowplow similarity exponents in $\rho \propto r^{-p}$: momentum-driven $R \propto t^{2/(4-p)}$ ($p=3/2 \Rightarrow 4/5$, $p=2 \Rightarrow 1$); energy-driven $R \propto t^{3/(5-p)}$ ($p=0 \Rightarrow 3/5$, Weaver et al. 1977; $p=3/2 \Rightarrow 6/7$).
-- Equatorial shadow: isotropic infall fraction surviving outside a bipolar breakout cone of half-angle $\theta_{\rm break}$ is $\cos\theta_{\rm break}$.
+- **Non-monotonic destruction peak & Lambert-$W$ breakout window:** For $f_{\rm Edd}(y) = \eta y e^{-\beta y}$ ($y = N_{\rm HI}^{1/3}$), the unique global maximum is at $y_* = 1/\beta$, $f_{\max} = \eta/(\beta e)$ ($f''(y_*) = -\eta\beta/e < 0$), with super-Eddington window $[-W_0(-\beta/\eta)/\beta,\; -W_{-1}(-\beta/\eta)/\beta]$ whenever $\eta/(\beta e) \ge 1$ (demo $\eta=12,\beta=2$: $f_{\max} = 2.2073$, column span `2659.78x`).
+- Snowplow similarity exponents in $\rho \propto r^{-p}$: momentum-driven $R \propto t^{2/(4-p)}$; energy-driven $R \propto t^{3/(5-p)}$ ($p=0 \Rightarrow 3/5$, Weaver et al. 1977).
+- Equatorial shadow: isotropic infall fraction surviving outside a bipolar cone of half-angle $\theta_{\rm break}$ is $\cos\theta_{\rm break}$ (max geometric cut $1 - \cos 20^\circ = 6.03\%$).
 
-**Proposition 3b (Exact Nebrin+2025 destruction physics & C++17 snowplow results).**
-We implement Nebrin et al. (2025, `arXiv:2409.19288v2`) Eqs. (67)–(70), (105)–(107), and (110) directly, using $\mathcal{P} = \sqrt{6\pi p_d \tau_{\rm cl}}/2$ (note $\tau_{\rm cl}$ enters inside the square root, matching the paper's condition $p_d \gtrsim 1/\tau_{\rm cl} \iff \mathcal{P} \gtrsim \mathrm{few}$), the two-photon statistical-equilibrium ceiling $A_{2s}/(3A_{21}) = 4.37729\times 10^{-9}$ (avoiding double-counting $2p\to 2s$ channels), and the Sturm–Liouville cone-leakage factor $(1 + 0.12\nu_1(\theta_c))^{-1/3}$. Control-volume momentum conservation gives $\dot{M}_s = \Omega R^2 \rho_{\rm env} v_{\rm rel}$ and $M_s \dot{v} = F_{\rm jet} + F_{\rm Ly\alpha} + F_{\rm ion} - F_{\rm grav} - \dot{M}_s v_{\rm rel}$ with $v_{\rm rel} = \max(0, v + v_{\rm ff})$, integrated by adaptive-CFL RK4.
+**Proposition 3b (Uncapped snowplow milestones, conditional wall-leakage threshold, and boundary/opening sensitivity).**
+Using exact Nebrin et al. (2025, `arXiv:2409.19288v2`) Eqs. (67)–(70), (105)–(107), (110) with $\mathcal{P} = \sqrt{6\pi p_d \tau_{\rm cl}}/2$ and two-photon equilibrium ceiling $A_{2s}/(3A_{21}) = 4.37730\times 10^{-9}$, we parameterize $M_{F,\rm eff} = 1 + M_{F,\rm sph}\cdot\mathcal{L}$ explicitly by `leak_fac` $\mathcal{L}$ (no hidden magic constants), **remove the round-1 `2000 au` radius cap**, and linearly interpolate separate milestone crossings $t_{\rm break}(r_B)$, $t_{\rm break}(R_{\rm disk} = 500\,\mathrm{au})$, and $t(2000\,\mathrm{au}), v(2000\,\mathrm{au})$.
 
-Headline 25-kyr results at $M_0 = 60\,M_\odot$, $\dot{M}_0 = 10^{-3}\,M_\odot\,\mathrm{yr}^{-1}$, $n_{1\,\mathrm{au}} = 2\times 10^{11}\,\mathrm{cm}^{-3}$, $f_{\rm jet} = 0.10$, $v_{\rm jet} = 300\,\mathrm{km\,s}^{-1}$, $\theta_c = 20^\circ$:
+**Correction of round-1 headline snowplow numbers (`round1_repro_cap2000` & `diag_64184431.out`):**
+In round-1 (`leak_fac = 0.827315` retired ansatz, `R_cap = 2000 au`), `3.424 yr` was the crossing of **`r_B = 98.3 au`**, whereas **`R_disk = 500 au`** was crossed at **`21.836 yr`** (`21.460 yr` linearly interpolated), **`2000 au`** was first reached at **`113.484 yr`** with **`v = 69.541 km/s`**, and **`42.267 km/s`** was the 25-kyr speed held artificially at the `2000 au` cap. Likewise, **`2.31%`** accretion reduction was a cap artifact freezing `theta_open`. Both `42.27 km/s` and `2.31%` are **withdrawn** as headline claims.
 
-| Scenario | Break $r_B$ (`98.3 au`) | Break $R_{\rm disk}$ (`500 au`) | $t_{\rm break}$ (yr) | $R_{\rm end}$ (au) | $v_{\rm end}$ (km/s) | $M_{*,\rm end}$ ($M_\odot$) | $f_{\rm Edd,init}$ | $M_{F,\rm peak}$ | $\Delta M_{\rm acc}/M_0$ |
+**Exact conditional breakout threshold (`leak_fac_thresholds`, past $R_{\rm disk} = 500\,\mathrm{au}$):**
+At $M_0 = 60\,M_\odot$, $\dot{M}_0 = 10^{-3}\,M_\odot\,\mathrm{yr}^{-1}$, $n_{1\,\mathrm{au}} = 2\times 10^{11}\,\mathrm{cm}^{-3}$, $f_{\rm jet} = 0.10$, $v_{\rm jet} = 300\,\mathrm{km\,s}^{-1}$, $\theta_c = 20^\circ$:
+- **`jet_plus_lya`:** breaks out **if and only if** $\mathcal{L} \ge \mathbf{0.6891}$ at $p_{d,\rm HI} \in \{0, 4\times 10^{-9}\}$ (**$\mathbf{0.7119}$** at $p_{d,\rm HI} = 10^{-8}$). Across `leak_fac_sweep`, `0.00..0.68` stay trapped (`0.50 au`) and `0.70..1.00` break out past $r_B$, $R_{\rm disk}$, and $2000\,\mathrm{au}$.
+- **`lya_only` (no jet):** requires $\mathcal{L} \ge 1.6102$ ($1.6634$ at $10^{-8}$), so even with **zero** wall leakage ($\mathcal{L} = 1.0$), Ly$\alpha$ alone stays trapped (`f_Edd,init = 0.9986`).
+- **Therefore, `jet_plus_lya` breakout is strictly conditional on $\mathcal{L} \ge 0.689$ (`0.712`):** it succeeds for a reflecting HI wall (`1.000`), a pure wing-loss HI wall (`0.871`–`0.9995`), or a thin shell cap even with a black absorbing wall (`0.751` 3D PDE; `0.726–0.862` modal); it **fails** for a thick cylinder (`0.450`) or filled cone with even moderate wall absorption (`0.166` at $\beta_{\rm wall}=1$, `0.0134` at $\beta_{\rm wall}=\infty$).
+
+**Uncapped 25-kyr scenarios ($M_0=60\,M_\odot$, $\dot{M}_0=10^{-3}\,M_\odot\,\mathrm{yr}^{-1}$, $n_{1\,\mathrm{au}}=2\times 10^{11}\,\mathrm{cm}^{-3}$):**
+
+| Scenario ($\mathcal{L}$) | Breakout | $t_{r_B}$ (yr) | $t_{500\,\rm au}$ (yr) | $t_{2000\,\rm au}$ (yr) | $v_{2000\,\rm au}$ (km/s) | $R_{\rm end}$ (au) | $v_{\rm end}$ (km/s) | $f_{\rm Edd,init}$ | $M_{F,\rm peak}$ |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `ion_only` | No | No | — | `0.50` | `0.00` | `85.000` | `0.000` | `1.00` | `0.00%` |
-| `jet_only` | No | No | — | `0.50` | `0.00` | `85.000` | `0.000` | `1.00` | `0.00%` |
-| `lya_only` ($p_{d,\rm HI}=4\times 10^{-9}$) | No | No | — | `0.50` | `0.00` | `85.000` | `0.828` | `71.63` | `0.00%` |
-| **`jet_plus_lya`** ($p_{d,\rm HI}=4\times 10^{-9}$) | **Yes** | **Yes** | **`3.424`** | **`2000.0`** | **`42.27`** | **`84.421`** | `0.828` | **`80.61`** | **`2.31%`** |
-| `lya_only_pd1e8` ($p_{d,\rm HI}=10^{-8}$) | No | No | — | `0.50` | `0.00` | `85.000` | `0.802` | `69.39` | `0.00%` |
-| **`jet_lya_pd1e8`** ($p_{d,\rm HI}=10^{-8}$) | **Yes** | **Yes** | **`3.473`** | **`2000.0`** | **`41.47`** | **`84.421`** | `0.802` | **`78.43`** | **`2.31%`** |
-| `dense_jet_plus_lya` ($n_{1\,\mathrm{au}}=10^{12}$) | No | No | — | `0.50` | `0.00` | `85.000` | `0.143` | `61.64` | `0.00%` |
-| `bloated_lya_only` ($\dot{M}=6\times 10^{-3}$) | No | No | — | `0.50` | `0.00` | `210.000` | `0.112` | `71.53` | `0.00%` |
+| `ion_only` | No | — | — | — | — | `0.50` | `0.00` | `0.000` | `1.00` |
+| `jet_only` | No | — | — | — | — | `0.50` | `0.00` | `0.000` | `1.00` |
+| `lya_only_cap_face` (`0.8615`) | No | — | — | — | — | `0.50` | `0.00` | `0.862` | `74.55` |
+| `lya_only_refl` (`1.0000`) | No | — | — | — | — | `0.50` | `0.00` | `0.999` | `86.37` |
+| `jet_lya_cyl_abs` (`0.4497`) | No | — | — | — | — | `0.50` | `0.00` | `0.455` | `39.40` |
+| `jet_lya_cap_unif` (`0.7261`) | Yes | `3.696` | `22.481` | `116.802` | `67.26` | `161,783` | `25.78` | `0.728` | `70.74` |
+| **`jet_lya_cap_face`** (`0.8615`) | **Yes** | **`3.335`** | **`21.161`** | **`111.088`** | **`70.46`** | **`167,661`** | **`26.79`** | `0.862` | **`83.76`** |
+| `jet_lya_refl` (`1.0000`) | Yes | `3.108` | `20.084` | `106.076` | `73.60` | `173,357` | `27.77` | `0.999` | `97.06` |
+| `jet_lya_pd1e8` (`0.8615`, $10^{-8}$) | Yes | `3.386` | `21.358` | `111.885` | `70.01` | `166,999` | `26.69` | `0.835` | `81.63` |
+| `dense_jet_plus_lya` ($10^{12}$) | No | — | — | — | — | `0.50` | `0.00` | `0.148` | `64.15` |
+| `bloated_lya_only` ($6\times 10^{-3}$) | No | — | — | — | — | `0.50` | `0.00` | `0.116` | `74.44` |
 
-Adaptive-CFL RK4 halving (`cfl = 0.05, 0.025, 0.0125`) on `jet_plus_lya` yields $t_{\rm break} = [3.4213, 3.4237, 3.4125]\,\mathrm{yr}$ (`0.33%` finest-pair diff), $v_{\rm end} = [42.76, 42.27, 41.99]\,\mathrm{km\,s}^{-1}$ (`0.66%`), and $M_{*,\rm end} = [84.4166, 84.4215, 84.4240]\,M_\odot$ (`0.003%`). Note that `M_F` genuinely climbs from `71.63` to `80.61` (`69.39 -> 78.43`) during jet-assisted clearing, directly instantiating Theorem 3a. Because equatorial disk accretion persists outside the $\theta_c = 20^\circ$ cone ($\cos 20^\circ = 0.9397$, max asymptotic cut `6.03%`), polar breakout alone reduces 25-kyr mass growth by only `2.31%`.
+Adaptive-CFL RK4 halving (`cfl = 0.05, 0.025, 0.0125`) on uncapped `jet_lya_cap_face` gives finest-pair relative differences **`7.16e-7`** ($t_{r_B}$), **`1.57e-6`** ($t_{500\,\rm au}$), **`9.60e-6`** ($v_{2000\,\rm au}$), **`6.91e-10`** ($R_{\rm end}$), and **`7.03e-10`** ($v_{\rm end}$).
+
+**Outer boundary cap & opening-angle sensitivity (`boundary_and_opening_sensitivity`, $\mathcal{L} = 0.8615$):**
+- Holding `R_cap = 1000 / 2000 / 5000 / 20000 au / uncapped` under `log10(R/r_B)/2 * theta_c` yields 25-kyr accretion reduction **`1.03%` / `2.31%` / `4.02%` / `5.98%` / `5.98%`** (at `1000 au`, artificial clamping also triggers spurious negative-velocity fallback to `0.50 au`).
+- Uncapped opening-angle laws yield: `log10(R/r_B)/2 * theta_c -> 5.98%`, `step at r_B -> 6.03%`, `step at R_disk -> 6.03%`, `open_none -> 0.00%`. Thus the accretion reduction is not uniquely predicted by a 1.5D fixed-cone model; only the isotropic-infall geometric ceiling $1 - \cos\theta_c$ (`6.03%` at $\theta_c = 20^\circ$) is exact.
+- Truncating `rho_env = 0` beyond `500 au` or `2000 au` drops ram braking to zero while keeping constant `p_jet_cone`, producing unphysical non-relativistic acceleration (`7.0e4` / `9.4e3 km/s`); we exclude those truncated-vacuum speeds from physical claims and note the sustained $r^{-3/2}$ envelope provides ram braking in the uncapped model.
 
 ---
 
 ## Theorem 4 — Audit of Legacy Synthetic Forward Archive (`PC-3806`)
 
-The legacy exploratory forward model computes a dimensionless 128-shell demand integral $\int_0^R 10 c^2 x^2 (0.08 + x^2)^{-2}\,dx$. SymPy proves the exact closed-form antiderivative $10 c^2 [\arctan(R/\sqrt{a_0})/(2\sqrt{a_0}) - R/(2(a_0+R^2))]$ ($a_0 = 0.08$): at $(R, c) = (0.5, 1.0)$, exact `11.091691241221323` vs 128-midpoint `11.091811547500338` (`rel_err = 1.085e-5`). Reproducing all `8` cases (`16,384` realizations total, `failed=0`) gives `P(R_end > 0.5) = 0.00000` for cases `0..3` (`lya = 0`) and `0.00195, 0.06055, 0.16064, 0.30615` for cases `4..7` (`lya = 0.10`, `jet = 0..0.15`). Crucially, SymPy proves that without the discontinuous Heaviside switch `-0.2*c*(radius>0.5)`, the smooth RHS $g(c) = f(1-c) - jc - l(1-e^{-5c})$ satisfies $g'(c) = -(f+j+5le^{-5c}) < 0$ everywhere (unique globally attracting equilibrium, no smooth fold bifurcation); the switch alone creates the bistable jump (`c* = 0.3383 -> 0.2373` at `c=7, feed=0.2`). Seven cataloged defects (`D1–D7` in `data/legacy_audit.json`) motivate replacing it with Theorems 1–3.
+The legacy exploratory forward model computes $\int_0^R 10 c^2 x^2 (0.08 + x^2)^{-2}\,dx$. SymPy proves the exact antiderivative $10 c^2 [\arctan(R/\sqrt{a_0})/(2\sqrt{a_0}) - R/(2(a_0+R^2))]$ ($a_0 = 0.08$): at $(R, c) = (0.5, 1.0)$, exact `11.091691241221323` vs 128-midpoint `11.091811547500338` (`rel_err = 1.085e-5`). Reproducing all `8` cases (`16,384` realizations, `failed=0`) confirms `P(R_end > 0.5) = 0.00000` for cases `0..3` (`lya = 0`) and `0.00195, 0.06055, 0.16064, 0.30615` for cases `4..7`. SymPy proves the smooth RHS has $g'(c) = -(f+j+5le^{-5c}) < 0$ everywhere (unique equilibrium, no smooth fold bifurcation); the discontinuous Heaviside switch `-0.2*c*(radius>0.5)` alone drives the apparent bistable jump. Seven defects (`D1–D7` in `data/legacy_audit.json`) are cataloged.
 
 ---
 
 ## Dynamic Primary-Source Audit (`data/literature_audit.json`)
 
 Strictly separated into `10` `checked_by_calculation` entries (`4` flagged, zero hardcoded booleans) and `19` `manual_reading_only` entries (12 verified arXiv PDFs extracted, 8 PNG pages visually inspected, 7 classic DOIs verified via Crossref):
-- **`AUD-01` (flagged, `-6.99%`):** Chen et al. (2026, `arXiv:2604.00197v3`) Eq. (14) prints $N_{\rm HI,max} \simeq 7\times 10^{24}\,\mathrm{cm}^{-2}$ vs exact pure-H `6.510e24 cm^-2`.
+- **`AUD-01` (flagged, `-6.99%`):** Chen et al. (2026, `arXiv:2604.00197v3`) Eq. (14) prints $N_{\rm HI,max} \simeq 7\times 10^{24}\,\mathrm{cm}^{-2}$ vs exact pure-H `6.510e24 cm^-2` (printed rounds up by `+7.5%`, exact is `-6.99%` relative to `7e24`).
 - **`AUD-02` (flagged, `-29.32%`):** Including primordial He ($X = 0.76$) lowers Eq. (14) to `4.948e24 cm^-2`, before $2p\to 2s$ destruction.
-- **`AUD-05` (flagged, `-55.90%`):** Nebrin et al. (2025, `arXiv:2409.19288v2`) Eq. (110) gives $p_{d,\rm H_2}/(n_{\rm H_2}/n_{\rm HI}) = 4.41\times 10^{-8}$ at $T = 1000\,\mathrm{K}$ vs rough prose `~1e-7`.
+- **`AUD-05` (flagged, `-55.90%`):** Nebrin et al. (2025, `arXiv:2409.19288v2`) Eq. (110) gives `4.41e-8` at $T = 1000\,\mathrm{K}$ vs rough prose `~1e-7`.
 - **`AUD-06` (flagged, `+75.61%`):** Order-of-magnitude recoil estimate $1/(a_{100} x_{\rm rec}^3) = 1.30\times 10^{10}$ vs printed `7.4e9` at $T = 100\,\mathrm{K}$.
 - Unflagged checks match `Gamma(4/3) = 0.89297951` vs `0.89298`, `eta_s(1) = 0.5335` vs `0.51`, Meziani et al. (2026) `H/R = 0.1188` (`mu=1.22`) vs `0.1`, Keto `r_esc/r_B = 4.0`, Schaerer (2002) $100\,M_\odot$ `13.18 L_bol/c` inside Nebrin et al. (2026) `2–16`, and `3.51/0.51 = 6.882` vs `~6.9`.

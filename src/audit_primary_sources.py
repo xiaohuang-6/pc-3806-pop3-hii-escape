@@ -68,7 +68,7 @@ def compute_checks():
         mp.mpf("7e24"),
         N_chen_pureH,
         5.0,
-        "1-digit rounded printed estimate 7e24 overstates exact pure-H value 6.51e24 by 7.5%.",
+        "1-digit rounded printed estimate 7e24 overstates exact pure-H value 6.51e24 by +7.5% (exact is -6.99% relative to printed 7e24).",
     )
 
     # AUD-02: Chen et al. (2026) Eq. (14) with primordial helium (X=0.76)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""30 adversarial math/physics, convergence, determinism & manifest tamper tests for PC-003806."""
+"""34 adversarial math/physics, convergence, determinism & manifest tamper tests for PC-003806."""
 import argparse
 import hashlib
 import json
@@ -193,7 +193,7 @@ def run_all():
 
         def mut_t3_rk4(d):
             j = json.loads((d / "data/pop3_results.json").read_text())
-            j["T3"]["rk4_convergence"][-1]["t_break_yr"] *= 1.1
+            j["T3"]["rk4_convergence"][-1]["t_break_rB_yr"] *= 1.1
             (d / "data/pop3_results.json").write_text(json.dumps(j))
         run_tampered_script("src/arb_certify.py", ["--verify"], mut_t3_rk4, "T22_t3_rk4_convergence")
 
@@ -247,9 +247,34 @@ def run_all():
             (d / "data/literature_audit.json").write_text(json.dumps(j))
         run_tampered_script("src/audit_primary_sources.py", ["--verify"], mut_lit_status, "T30_lit_schema_tamper")
 
+        # --- Group H: Round-2 new physics/convergence tamper tests (4 tests) ---
+        def mut_cone_mms(d):
+            j = json.loads((d / "data/pop3_results.json").read_text())
+            j["T2"]["cone_mms_bench"][-1]["M_F"] = j["T2"]["cone_mms_bench"][-2]["M_F"]
+            (d / "data/pop3_results.json").write_text(json.dumps(j))
+        run_tampered_script("src/arb_certify.py", ["--verify"], mut_cone_mms, "T31_t2_cone_mms_order_stall")
+
+        def mut_pillbox(d):
+            j = json.loads((d / "data/pop3_results.json").read_text())
+            j["T2"]["pillbox_modal"]["L_cap_abs_face_20deg"] *= 1.01
+            (d / "data/pop3_results.json").write_text(json.dumps(j))
+        run_tampered_script("src/arb_certify.py", ["--verify"], mut_pillbox, "T32_t2_pillbox_modal_perturb")
+
+        def mut_tdisk(d):
+            j = json.loads((d / "data/pop3_results.json").read_text())
+            j["T3"]["rk4_convergence"][-1]["t_break_disk_yr"] *= 1.1
+            (d / "data/pop3_results.json").write_text(json.dumps(j))
+        run_tampered_script("src/arb_certify.py", ["--verify"], mut_tdisk, "T33_t3_t_break_disk_perturb")
+
+        def mut_lcrit(d):
+            j = json.loads((d / "data/pop3_results.json").read_text())
+            j["T3"]["leak_fac_thresholds"]["jet_plus_lya_pd4e9"] = 0.2
+            (d / "data/pop3_results.json").write_text(json.dumps(j))
+        run_tampered_script("src/arb_certify.py", ["--verify"], mut_lcrit, "T34_t3_leak_crit_tamper")
+
     passed = sum(1 for _, ok in results if ok)
-    assert passed == 30, f"Expected 30/30 tamper tests rejected, got {passed}/30"
-    print(f"TAMPER_SUITE_REJECTED={passed}/30")
+    assert passed == 34, f"Expected 34/34 tamper tests rejected, got {passed}/34"
+    print(f"TAMPER_SUITE_REJECTED={passed}/34")
 
 
 if __name__ == "__main__":

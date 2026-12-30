@@ -4,7 +4,7 @@
       "computed_value": 6.510381996660018e+24,
       "flagged": true,
       "id": "AUD-01",
-      "note": "1-digit rounded printed estimate 7e24 overstates exact pure-H value 6.51e24 by 7.5%.",
+      "note": "1-digit rounded printed estimate 7e24 overstates exact pure-H value 6.51e24 by +7.5% (exact is -6.99% relative to printed 7e24).",
       "printed_claim": "N_HI,max ~= 7e24 cm^-2 for M_F=50, Q_EUV/M*=1e48 s^-1 Msun^-1, pure H",
       "printed_value": 7e+24,
       "rel_diff_pct": -6.9945,

@@ -53,7 +53,7 @@ python3 -B src/audit_legacy.py --verify
 # 8. Dynamic primary-source audit check
 python3 -B src/audit_primary_sources.py --verify
 
-# 9. 30/30 adversarial math/physics + manifest tamper tests rejected
+# 9. 34/34 adversarial math/physics + manifest tamper tests rejected
 python3 -B src/tamper_suite.py --verify
 
 # 10. Secret/path/forbidden-file leak scan (never echo private paths)

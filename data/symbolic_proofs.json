@@ -31,14 +31,18 @@
     "status": "PROVED"
   },
   "T2": {
+    "cone_mms_axis_limit": "-2 * a^2",
     "cone_small_angle_limit": "J_0(sqrt(nu*(nu+1)) * theta)",
     "leibniz_flux_conservation_per_side": "1/2",
     "pde_source_cancellation_coeff": "sqrt(6)/(4*pi)",
+    "pillbox_robin_bc": "lam * J_1(lam) = beta_perp * J_0(lam)",
+    "pillbox_separation_verified": true,
     "sigma_of_x": "sqrt(2/27) * pi * x^3 / a",
     "slab_MF_mode_coeff_without_Gamma_and_DirichletBeta": "4*2**(2/3)/(3*pi**(5/3))",
     "slab_peak_equation": "u * tanh(u) = 2/3",
     "slab_peak_u_coeff": "sqrt(6)*pi**2/18",
     "sphere_vs_slab_eigenvalue_ratio": "k_sph / k_slab = 2 (at equal center-to-edge tau0)",
+    "spherical_cone_bessel_pde_verified": true,
     "status": "PROVED",
     "voigt_wing_moments": [
       "1",
